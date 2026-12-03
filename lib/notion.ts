@@ -134,6 +134,7 @@ export function readText(page: NotionPage, key: string): string {
   if (p.type === "email") return p.email ?? "";
   if (p.type === "select") return p.select?.name ?? "";
   if (p.type === "status") return p.status?.name ?? "";
+  if (p.type === "multi_select") return (p.multi_select ?? []).map((o: any) => o.name).join(", ");
   if (p.type === "formula") {
     const f = p.formula ?? {};
     if (f.type === "string") return (f.string ?? "").trim();

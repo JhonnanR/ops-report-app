@@ -2,15 +2,20 @@ import { NextRequest, NextResponse } from "next/server";
 import { config, props } from "@/lib/config";
 import { isNotionId, queryAll, readDate, readNumber, readText } from "@/lib/notion";
 import { buildingPercent, elevationsByBuilding, norm } from "@/lib/progress";
+import { canAccessProject } from "@/lib/assignments";
 import { getSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  if (!(await getSession())) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
 
   const projectId = req.nextUrl.searchParams.get("projectId");
   if (!isNotionId(projectId)) return NextResponse.json({ error: "Invalid project" }, { status: 400 });
+  if (!(await canAccessProject(session, projectId))) {
+    return NextResponse.json({ error: "This project isn't assigned to you." }, { status: 403 });
+  }
 
   const b = props.buildings;
 
@@ -31,8 +36,7 @@ export async function GET(req: NextRequest) {
         name: readText(pg, b.name),
         type: readText(pg, b.type),
         number: readNumber(pg, b.number),
-        elevationCount: rows.length, // all elevations in this building
-        doneCount: rows.filter((r) => r.percent >= 100).length, // elevations at 100%
+        elevationCount: rows.length,
         sqCount: bp.method === "weighted" ? bp.included : 0, // elevations that have SQ
         percent: bp.percent === null ? null : Math.round(bp.percent),
         lastReported: readDate(pg, b.lastReported),

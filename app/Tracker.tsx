@@ -8,6 +8,12 @@ import SearchSelect, { type Option } from "@/components/SearchSelect";
 import ReportIssue from "@/components/ReportIssue";
 import { timeAgo } from "@/lib/timeAgo";
 import {
+  clearDraft,
+  loadDraft,
+  loadDraftPhotos,
+  saveDraft,
+  saveDraftPhotos,
+  type Draft,
   clearPhoneData,
   flushOutbox,
   getJsonCached,
@@ -50,12 +56,29 @@ type Elevation = {
   percent: number | null;
   submittedBy: string;
   lastEdited: string | null;
-  groupId?: string | null; // group that last worked on it
+  groupId?: string | null; // first crew that last worked on it
+  groupIds?: string[]; // all crews that last worked on it
 };
 type Group = { id: string; name: string; members: string; active: boolean };
 
 const STEP = 5;
-const LAST_GROUP_KEY = "ops-report:last-group"; // remembers the group picked last on this phone
+const LAST_GROUP_KEY = "ops-report:last-groups"; // remembers the crews picked last on this phone
+
+/** "Person 1\nPerson 2, Person 3" → 3 */
+const countNames = (text: string) =>
+  text
+    .split(/[,\n]/)
+    .map((s) => s.trim())
+    .filter(Boolean).length;
+
+function lastGroups(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(LAST_GROUP_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
 const MAX_PHOTOS = 3;
 
 type Photo = { key: string; blob: Blob; preview: string };
@@ -95,6 +118,7 @@ type TodayReport = {
   to: number | null;
   at: string | null;
   pending?: boolean; // saved on the phone, waiting to send
+  reportType?: string; // "Progress" or "Assignment"
 };
 
 /** Page IDs sometimes come with dashes, sometimes without. */
@@ -226,6 +250,7 @@ export default function Tracker({
         to: o.percent,
         at: o.createdAt,
         pending: true,
+        reportType: o.reportType ?? "Progress",
       }));
     return [...pending, ...today].sort((a, z) => (z.at ?? "").localeCompare(a.at ?? ""));
   }, [outbox, today, now]);
@@ -318,9 +343,33 @@ export default function Tracker({
   // Group (crew) who did the work. The list comes from the Groups DB in Notion.
   const [groups, setGroups] = useState<Group[]>([]);
   const [groupsEnabled, setGroupsEnabled] = useState(false);
-  const [groupId, setGroupId] = useState("");
+  // Worked by: one dropdown per crew ("" = not picked yet), plus single people added by hand.
+  const [crewSlots, setCrewSlots] = useState<string[]>([""]);
+  const [people, setPeople] = useState<string[]>([]); // extra people, one name per box
   const groupName = (id?: string | null) => (id ? groups.find((g) => g.id === norm(id))?.name ?? "" : "");
   const activeGroups = groups.filter((g) => g.active);
+  const groupIds = useMemo(() => [...new Set(crewSlots.filter(Boolean))], [crewSlots]);
+  const extraPeople = people.map((p) => p.trim()).filter(Boolean).join(", ");
+  // Crew size = members of the picked crews + extra people (worked out, not typed)
+  const crewSize = useMemo(() => {
+    const fromCrews = groupIds.reduce((n, id) => n + countNames(groups.find((g) => g.id === id)?.members ?? ""), 0);
+    return fromCrews + countNames(extraPeople);
+  }, [groupIds, extraPeople, groups]);
+  /** Crews for one dropdown: active ones not picked in another dropdown (+ its own pick, even if inactive). */
+  function crewOptions(index: number) {
+    const mine = crewSlots[index];
+    const takenElsewhere = new Set(crewSlots.filter((id, i) => i !== index && id));
+    const list = activeGroups.filter((g) => !takenElsewhere.has(g.id));
+    const own = groups.find((g) => g.id === mine);
+    if (own && !own.active) list.push(own);
+    return list;
+  }
+  const setSlot = (i: number, id: string) => setCrewSlots((l) => l.map((x, k) => (k === i ? id : x)));
+  const removeSlot = (i: number) => setCrewSlots((l) => (l.length > 1 ? l.filter((_, k) => k !== i) : [""]));
+  const setPerson = (i: number, name: string) => setPeople((l) => l.map((x, k) => (k === i ? name : x)));
+  const removePerson = (i: number) => setPeople((l) => l.filter((_, k) => k !== i));
+  const toSlots = (ids: string[]) => (ids.length ? ids : [""]);
+  const toPeople = (text: string) => text.split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
 
   // Photos for this save (at least 1, up to 3)
   const [photos, setPhotos] = useState<Photo[]>([]);
@@ -406,6 +455,7 @@ export default function Tracker({
       setBuildings(r.data.buildings);
       noteCached(r.cachedAt);
       if (r.cachedAt === null) prefetchElevations(r.data.buildings).catch(() => {});
+      return r.data.buildings;
     },
     [prefetchElevations],
   );
@@ -417,6 +467,14 @@ export default function Tracker({
     );
     setElevations(r.data.elevations);
     noteCached(r.cachedAt);
+    return r.data.elevations;
+  }, []);
+
+  // ---------- Draft: keep the report being filled in, even if the iPad reloads the app ----------
+  // While restoring, the saved draft lives here; each step below puts its part back once its list loads.
+  const restoring = useRef<Draft | null>(null);
+  useEffect(() => {
+    restoring.current = loadDraft();
   }, []);
 
   // 1. Projects
@@ -426,6 +484,17 @@ export default function Tracker({
       .finally(() => setLoading(null));
   }, [loadProjects]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Draft: once projects are loaded, pick the saved project again.
+  useEffect(() => {
+    const d = restoring.current;
+    if (!d || projectId || projects.length === 0) return;
+    if (projects.some((p) => p.id === d.projectId)) setProjectId(d.projectId);
+    else {
+      restoring.current = null;
+      clearDraft();
+    }
+  }, [projects]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // 2. Buildings for the chosen project
   useEffect(() => {
     setBuildings([]);
@@ -433,6 +502,13 @@ export default function Tracker({
     if (!projectId) return;
     setLoading("buildings");
     loadBuildings(projectId)
+      .then((list) => {
+        // Draft: pick the saved building again
+        const d = restoring.current;
+        if (!d || d.projectId !== projectId) return;
+        if (d.buildingId && list.some((b) => b.id === d.buildingId)) setBuildingId(d.buildingId);
+        else restoring.current = null;
+      })
       .catch(showError)
       .finally(() => setLoading(null));
   }, [projectId, loadBuildings]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -444,12 +520,43 @@ export default function Tracker({
     if (!buildingId) return;
     setLoading("elevations");
     loadElevations(buildingId)
+      .then((list) => {
+        // Draft: pick the saved elevation again
+        const d = restoring.current;
+        if (!d || d.buildingId !== buildingId) return;
+        if (d.elevationId && list.some((e) => e.id === d.elevationId)) setElevationId(d.elevationId);
+        else restoring.current = null;
+      })
       .catch(showError)
       .finally(() => setLoading(null));
   }, [buildingId, loadElevations]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Start at the elevation's current value, with no reason picked.
   useEffect(() => {
+    // Draft: put back what was filled in (%, reason, description, group, photos).
+    const d = restoring.current;
+    if (d && elevation && d.elevationId === elevation.id) {
+      restoring.current = null;
+      setPercent(d.percent);
+      setPctText(d.pctText);
+      setReasonChoice(d.reasonChoice);
+      setReasonOther(d.reasonOther);
+      setDescription(d.description);
+      setCrewSlots(toSlots((d.groupIds ?? []).filter(Boolean)));
+      setPeople(toPeople(d.extraPeople ?? ""));
+      loadDraftPhotos().then((blobs) => {
+        if (blobs.length === 0) return;
+        setPhotos(
+          blobs.slice(0, MAX_PHOTOS).map((blob, i) => ({
+            key: `draft-${Date.now()}-${i}`,
+            blob,
+            preview: URL.createObjectURL(blob),
+          })),
+        );
+      });
+      setMessage({ kind: "ok", text: "Picked up where you left off." });
+      return;
+    }
     const start = elevation?.percent ?? 0;
     setPercent(start);
     setPctText(String(start));
@@ -457,16 +564,46 @@ export default function Tracker({
     setReasonOther("");
     setDescription("");
     clearPhotos();
-    // Group: the one already on this elevation, otherwise the last one picked on this phone.
-    let last = "";
-    try {
-      last = localStorage.getItem(LAST_GROUP_KEY) ?? "";
-    } catch {
-      /* ignore */
-    }
-    const onElevation = elevation?.groupId ? norm(elevation.groupId) : "";
-    setGroupId(onElevation || last);
+    // Crews: the ones already on this elevation, otherwise the last ones picked on this phone.
+    const onElevation = (elevation?.groupIds ?? (elevation?.groupId ? [elevation.groupId] : [])).map(norm);
+    setCrewSlots(toSlots(onElevation.length ? onElevation : lastGroups()));
+    setPeople([]);
   }, [elevation?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Draft: save everything as it's filled in (a few lines of text on the phone; photos separately).
+  useEffect(() => {
+    if (restoring.current) return; // don't overwrite the draft while it's being put back
+    if (!projectId) return;
+    saveDraft({
+      projectId,
+      buildingId,
+      elevationId,
+      percent,
+      pctText,
+      reasonChoice,
+      reasonOther,
+      description,
+      groupIds,
+      extraPeople,
+      crewSize: String(crewSize),
+      crewSizeTouched: false,
+    });
+  }, [
+    projectId,
+    buildingId,
+    elevationId,
+    percent,
+    pctText,
+    reasonChoice,
+    reasonOther,
+    description,
+    groupIds,
+    extraPeople,
+  ]);
+  useEffect(() => {
+    if (restoring.current) return;
+    saveDraftPhotos(photos.map((p) => p.blob)).catch(() => {});
+  }, [photos]);
 
   /** Reload everything shown (after reports were sent, or the connection came back). */
   const refreshAll = useCallback(async () => {
@@ -479,7 +616,7 @@ export default function Tracker({
   }, [loadProjects, loadBuildings, loadElevations, loadToday, projectId, buildingId]);
 
   /** Show a saved report on this phone right away (new %, ✓ marks), and keep it in the saved list. */
-  function applyLocally(elevId: string, bid: string | null, pct: number, gid?: string) {
+  function applyLocally(elevId: string, bid: string | null, pct: number, gids?: string[]) {
     const update = (e: Elevation) =>
       e.id === elevId
         ? {
@@ -487,7 +624,8 @@ export default function Tracker({
             percent: pct,
             submittedBy: supervisorName,
             lastEdited: new Date().toISOString(),
-            groupId: gid || e.groupId || null,
+            groupIds: gids && gids.length ? gids : e.groupIds,
+            groupId: gids && gids.length ? gids[0] : e.groupId || null,
           }
         : e;
     setElevations((list) => list.map(update));
@@ -591,7 +729,11 @@ export default function Tracker({
       elevations.map((e) => ({
         id: e.id,
         label: e.code || e.name,
-        middle: groupName(e.groupId) || undefined, // group that last worked on it
+        // crews that last worked on it: "Group A" or "Group A +1"
+        middle: (() => {
+          const names = (e.groupIds ?? (e.groupId ? [e.groupId] : [])).map(groupName).filter(Boolean);
+          return names.length ? (names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0]) : undefined;
+        })(),
         tag: `Currently ${e.percent ?? 0}%`,
         done: doneToday.has(norm(e.id)),
       })),
@@ -606,8 +748,12 @@ export default function Tracker({
       : ""
     : reasonChoice;
   const reasonOk = !isDecrease || reasonText !== "";
-  const photosOk = photos.length > 0;
-  const groupOk = !groupsEnabled || groupId !== "";
+  const photosOk = photos.length > 0 || percent === 0; // no photo needed at 0%
+  // At least one crew or extra person (once crews are set up in Notion)
+  const peopleOk = !groupsEnabled || groupIds.length > 0 || countNames(extraPeople) > 0;
+  const groupOk = peopleOk;
+  // Assignment: record the crews on the elevation without changing progress (no photo needed)
+  const canAssign = elevation !== null && peopleOk && !saving && !photoBusy;
   const canSave =
     elevation !== null &&
     pctText !== "" &&
@@ -618,8 +764,9 @@ export default function Tracker({
     !saving &&
     !photoBusy;
 
-  async function save() {
-    if (!elevation || !canSave) return;
+  async function save(mode: "Progress" | "Assignment" = "Progress") {
+    const assignment = mode === "Assignment";
+    if (!elevation || (assignment ? !canAssign : !canSave)) return;
     setSaving(true);
     setMessage(null);
 
@@ -627,11 +774,14 @@ export default function Tracker({
       reportId: newReportId(),
       changedAt: new Date().toISOString(),
       elevationId: elevation.id,
-      percent,
+      percent: assignment ? current : percent,
       photos: photos.map((p) => p.blob),
       description: description.trim() || undefined,
-      groupId: groupId || undefined,
-      ...(isDecrease
+      groupIds,
+      extraPeople: extraPeople.trim() || undefined,
+      crewSize: crewSize > 0 ? crewSize : null,
+      reportType: mode,
+      ...(!assignment && isDecrease
         ? {
             reason: reasonChoice,
             reasonId: chosenReason?.id || undefined,
@@ -641,7 +791,7 @@ export default function Tracker({
     };
     const label = elevation.code || elevation.name;
     try {
-      if (groupId) localStorage.setItem(LAST_GROUP_KEY, groupId);
+      if (groupIds.length) localStorage.setItem(LAST_GROUP_KEY, JSON.stringify(groupIds));
     } catch {
       /* ignore */
     }
@@ -649,8 +799,10 @@ export default function Tracker({
       setReasonChoice("");
       setReasonOther("");
       setDescription("");
+      setPeople([]);
       clearPhotos();
     };
+    const crewsText = [...groupIds.map(groupName).filter(Boolean), ...(extraPeople.trim() ? [extraPeople.trim()] : [])].join(", ");
 
     /** No signal (or signed out): keep the report on this phone and send it later. */
     async function keepForLater(why: "offline" | "signed-out") {
@@ -665,7 +817,10 @@ export default function Tracker({
         reasonId: payload.reasonId,
         reasonOther: payload.reasonOther,
         description: payload.description,
-        groupId: payload.groupId,
+        groupIds: payload.groupIds,
+        extraPeople: payload.extraPeople,
+        crewSize: payload.crewSize,
+        reportType: payload.reportType,
         photos: payload.photos,
         project: project?.name ?? "",
         projectId: projectId,
@@ -674,7 +829,7 @@ export default function Tracker({
         elevation: label,
         status: "waiting",
       });
-      applyLocally(payload.elevationId, buildingId, payload.percent, payload.groupId);
+      applyLocally(payload.elevationId, buildingId, payload.percent, payload.groupIds);
       await reloadOutbox();
       clearForm();
       if (why === "signed-out") setSignedOut(true);
@@ -682,19 +837,22 @@ export default function Tracker({
         kind: "ok",
         text:
           why === "offline"
-            ? `No signal: ${label} (${percent}%) is saved on this phone and will send automatically when you're back online.`
-            : `Your sign-in expired: ${label} (${percent}%) is saved on this phone and will send after you sign in again.`,
+            ? `No signal: ${label} (${assignment ? "assignment" : `${percent}%`}) is saved on this phone and will send automatically when you're back online.`
+            : `Your sign-in expired: ${label} (${assignment ? "assignment" : `${percent}%`}) is saved on this phone and will send after you sign in again.`,
       });
     }
 
     try {
       await sendReport(payload);
-      applyLocally(payload.elevationId, buildingId, payload.percent, payload.groupId);
+      applyLocally(payload.elevationId, buildingId, payload.percent, payload.groupIds);
       // Refresh project % and building % (keeps the current selection).
       await Promise.all([loadProjects(), projectId ? loadBuildings(projectId) : null, loadToday()]).catch(
         () => {},
       );
-      setMessage({ kind: "ok", text: `Saved: ${label} is now ${percent}%.` });
+      setMessage({
+        kind: "ok",
+        text: assignment ? `Assignment saved: ${label} · ${crewsText}` : `Saved: ${label} is now ${percent}%.`,
+      });
       clearForm();
     } catch (e) {
       try {
@@ -831,6 +989,9 @@ export default function Tracker({
           disabled={loading === "projects"}
           emptyText="No project matches"
         />
+        {!canManage && loading !== "projects" && projects.length === 0 && (
+          <div className="hint">No projects assigned to you yet. Ask your PM to add you as Field Manager.</div>
+        )}
       </div>
 
       {projectId && (
@@ -996,7 +1157,7 @@ export default function Tracker({
           {elevation && (
             <div className="photos">
               <div className="photos-head">
-                <span className="photos-title">Photos (at least 1)</span>
+                <span className="photos-title">{percent === 0 ? "Photos (optional at 0%)" : "Photos (at least 1)"}</span>
               </div>
               <div className="photo-row">
                 {photos.map((p) => (
@@ -1031,27 +1192,83 @@ export default function Tracker({
           )}
           {groupsEnabled && (
             <div className="group-box">
-              <label className="field" htmlFor="report-group">
-                Worked By
-              </label>
-              <select
-                id="report-group"
-                value={groupId}
-                onChange={(e) => setGroupId(e.target.value)}
-                disabled={saving}
-              >
-                <option value="">Pick a group…</option>
-                {activeGroups.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name}
-                  </option>
-                ))}
-                {/* keep the elevation's current group visible even if it was made inactive */}
-                {groupId && !activeGroups.some((g) => g.id === groupId) && groupName(groupId) && (
-                  <option value={groupId}>{groupName(groupId)}</option>
-                )}
-              </select>
-              {!groupOk && <div className="hint photo-required">Pick a group to save this report.</div>}
+              <label className="field">Worked by</label>
+              {crewSlots.map((id, i) => (
+                <div key={i} className="crew-row">
+                  <select
+                    value={id}
+                    onChange={(e) => setSlot(i, e.target.value)}
+                    disabled={saving}
+                    aria-label={`Crew ${i + 1}`}
+                  >
+                    <option value="">Pick a crew…</option>
+                    {crewOptions(i).map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name}
+                        {g.active ? "" : " (inactive)"}
+                      </option>
+                    ))}
+                  </select>
+                  {(crewSlots.length > 1 || id) && (
+                    <button
+                      type="button"
+                      className="row-remove"
+                      onClick={() => removeSlot(i)}
+                      disabled={saving}
+                      aria-label="Remove crew"
+                      title="Remove"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              ))}
+              {people.map((name, i) => (
+                <div key={`p${i}`} className="crew-row">
+                  <input
+                    type="text"
+                    value={name}
+                    onChange={(e) => setPerson(i, e.target.value)}
+                    placeholder="Person's name"
+                    maxLength={80}
+                    disabled={saving}
+                    aria-label={`Extra person ${i + 1}`}
+                    autoFocus={name === "" && i === people.length - 1}
+                  />
+                  <button
+                    type="button"
+                    className="row-remove"
+                    onClick={() => removePerson(i)}
+                    disabled={saving}
+                    aria-label="Remove person"
+                    title="Remove"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+              <div className="crew-add">
+                <button
+                  type="button"
+                  className="btn-tool"
+                  onClick={() => setCrewSlots((l) => [...l, ""])}
+                  disabled={saving || crewSlots.includes("") || groupIds.length >= activeGroups.length}
+                >
+                  Add group +
+                </button>
+                <button
+                  type="button"
+                  className="btn-tool"
+                  onClick={() => setPeople((l) => [...l, ""])}
+                  disabled={saving || people.some((p) => p.trim() === "")}
+                >
+                  Add extra person +
+                </button>
+              </div>
+              <div className="crew-size-line">
+                Crew size: <strong>{crewSize}</strong>
+              </div>
+              {!peopleOk && <div className="hint photo-required">Pick a crew.</div>}
             </div>
           )}
           {elevation && (
@@ -1071,9 +1288,20 @@ export default function Tracker({
             </div>
           )}
           <div style={{ marginTop: 16 }}>
-            <button className="btn" onClick={save} disabled={!canSave}>
+            <button className="btn" onClick={() => save("Progress")} disabled={!canSave}>
               {saving ? (photos.length ? "Uploading photos…" : "Saving…") : "Save report"}
             </button>
+            <button
+              type="button"
+              className="btn btn-assign"
+              onClick={() => save("Assignment")}
+              disabled={!canAssign}
+            >
+              Save as assignment
+            </button>
+            <div className="hint">
+              Assignment records the crews on this elevation without changing progress. No photo needed.
+            </div>
           </div>
           {message && <div className={`msg ${message.kind}`}>{message.text}</div>}
         </div>
@@ -1114,7 +1342,13 @@ export default function Tracker({
                             {t.pending && <span className="tag pending-tag">Waiting</span>}
                           </span>
                           <span className="today-change">
-                            {t.from ?? 0}% → <strong>{t.to ?? 0}%</strong>
+                            {t.reportType === "Assignment" ? (
+                              <span className="tag assign-tag">Assignment</span>
+                            ) : (
+                              <>
+                                {t.from ?? 0}% → <strong>{t.to ?? 0}%</strong>
+                              </>
+                            )}
                           </span>
                           <span className="today-time">{timeOf(t.at)}</span>
                         </li>

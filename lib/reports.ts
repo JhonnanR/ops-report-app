@@ -39,6 +39,7 @@ export type ReportRow = {
   to: number | null;
   by: string;
   at: string | null;
+  reportType: string; // "Progress" or "Assignment"
 };
 
 /**
@@ -86,6 +87,7 @@ export async function describeReports(logs: NotionPage[]): Promise<ReportRow[]> 
       from: pct(readNumber(r.pg, l.from)),
       to: pct(readNumber(r.pg, l.to)),
       by: readText(r.pg, l.changedBy),
+      reportType: (l.reportType ? readText(r.pg, l.reportType) : "") || "Progress",
       at: readDate(r.pg, l.changedAt),
     };
   });

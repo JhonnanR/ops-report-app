@@ -101,7 +101,11 @@ export type OutboxItem = {
   reasonId?: string;
   reasonOther?: string;
   description?: string;
-  groupId?: string; // group (crew) who did the work
+  groupId?: string; // (older outbox items) one crew
+  groupIds?: string[]; // crews who did the work
+  extraPeople?: string; // "Juan, Pedro"
+  crewSize?: number | null;
+  reportType?: "Progress" | "Assignment";
   photos: Blob[];
   // labels for showing it in Changes Today while it waits
   project: string;
@@ -116,23 +120,30 @@ export type OutboxItem = {
 const DB_NAME = "ops-report";
 const STORE = "outbox";
 
+const DRAFT_STORE = "draft"; // photos of the report being filled in (see "Draft" below)
+
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
+    const req = indexedDB.open(DB_NAME, 2);
     req.onupgradeneeded = () => {
       if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE, { keyPath: "id" });
+      if (!req.result.objectStoreNames.contains(DRAFT_STORE)) req.result.createObjectStore(DRAFT_STORE, { keyPath: "id" });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }
 
-async function withStore<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+async function withStore<T>(
+  mode: IDBTransactionMode,
+  run: (s: IDBObjectStore) => IDBRequest<T>,
+  storeName: string = STORE,
+): Promise<T> {
   const db = await openDb();
   try {
     return await new Promise<T>((resolve, reject) => {
-      const tx = db.transaction(STORE, mode);
-      const req = run(tx.objectStore(STORE));
+      const tx = db.transaction(storeName, mode);
+      const req = run(tx.objectStore(storeName));
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
@@ -166,6 +177,7 @@ export function outboxClear() {
 /** Sign-out clean-up: saved lists, waiting reports and the saved app page (it shows the user's name). */
 export async function clearPhoneData() {
   clearSavedLists();
+  clearDraft();
   await outboxClear().catch(() => {});
   try {
     if ("caches" in window) {
@@ -194,7 +206,10 @@ export type ReportPayload = {
   percent: number;
   photos: Blob[];
   description?: string;
-  groupId?: string;
+  groupIds?: string[];
+  extraPeople?: string;
+  crewSize?: number | null;
+  reportType?: "Progress" | "Assignment";
   reason?: string;
   reasonId?: string;
   reasonOther?: string;
@@ -228,7 +243,10 @@ export async function sendReport(r: ReportPayload): Promise<{ buildingPercent?: 
         percent: r.percent,
         photoIds,
         description: r.description || undefined,
-        groupId: r.groupId || undefined,
+        groupIds: r.groupIds?.length ? r.groupIds : undefined,
+        extraPeople: r.extraPeople || undefined,
+        crewSize: r.crewSize ?? undefined,
+        reportType: r.reportType || "Progress",
         reason: r.reason || undefined,
         reasonId: r.reasonId || undefined,
         reasonOther: r.reasonOther || undefined,
@@ -262,7 +280,10 @@ export async function flushOutbox(onProgress?: (done: number, total: number) => 
         percent: item.percent,
         photos: item.photos,
         description: item.description,
-        groupId: item.groupId,
+        groupIds: item.groupIds ?? (item.groupId ? [item.groupId] : []),
+        extraPeople: item.extraPeople,
+        crewSize: item.crewSize ?? null,
+        reportType: item.reportType ?? "Progress",
         reason: item.reason,
         reasonId: item.reasonId,
         reasonOther: item.reasonOther,
@@ -286,5 +307,76 @@ export async function storageNearlyFull(): Promise<boolean> {
     return !!est && !!est.quota && (est.usage ?? 0) / est.quota > 0.8;
   } catch {
     return false;
+  }
+}
+
+/* ---------------- Draft (report being filled in) ----------------
+ * iPads/iPhones can unload the app when you switch to the camera or another app.
+ * Everything picked so far is kept on the phone as you go, and put back when the app reloads.
+ */
+
+export type Draft = {
+  projectId: string | null;
+  buildingId: string | null;
+  elevationId: string;
+  percent: number;
+  pctText: string;
+  reasonChoice: string;
+  reasonOther: string;
+  description: string;
+  groupIds: string[];
+  extraPeople: string;
+  crewSize: string; // what's typed in the box ("" = blank)
+  crewSizeTouched: boolean; // typed by hand (stop auto-filling)
+  savedAt: number;
+};
+
+const DRAFT_KEY = "ops-report:draft";
+const DRAFT_MAX_AGE = 5 * 24 * 3600_000; // drafts older than 5 days are dropped
+
+export function saveDraft(d: Omit<Draft, "savedAt">) {
+  try {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...d, savedAt: Date.now() }));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function loadDraft(): Draft | null {
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY);
+    if (!raw) return null;
+    const d = JSON.parse(raw) as Draft;
+    if (!d.projectId || Date.now() - d.savedAt > DRAFT_MAX_AGE) return null;
+    return d;
+  } catch {
+    return null;
+  }
+}
+
+export function clearDraft() {
+  try {
+    localStorage.removeItem(DRAFT_KEY);
+  } catch {
+    /* ignore */
+  }
+  withStore("readwrite", (s) => s.clear(), DRAFT_STORE).catch(() => {});
+}
+
+/** Keep the draft's photos on the phone (replaces what was there). */
+export function saveDraftPhotos(blobs: Blob[]) {
+  return withStore("readwrite", (s) => s.put({ id: "photos", blobs }), DRAFT_STORE);
+}
+
+export async function loadDraftPhotos(): Promise<Blob[]> {
+  try {
+    const row = await withStore<{ blobs?: Blob[] } | undefined>(
+      "readonly",
+      (s) => s.get("photos") as IDBRequest<{ blobs?: Blob[] } | undefined>,
+      DRAFT_STORE,
+    );
+    return row?.blobs ?? [];
+  } catch {
+    return [];
   }
 }

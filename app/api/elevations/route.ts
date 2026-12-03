@@ -1,15 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { config, props } from "@/lib/config";
 import { isNotionId, queryAll, readNumber, readRelationIds, readText } from "@/lib/notion";
+import { canAccessBuilding } from "@/lib/assignments";
 import { getSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  if (!(await getSession())) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
 
   const buildingId = req.nextUrl.searchParams.get("buildingId");
   if (!isNotionId(buildingId)) return NextResponse.json({ error: "Invalid building" }, { status: 400 });
+  if (!(await canAccessBuilding(session, buildingId))) {
+    return NextResponse.json({ error: "This building isn't on a project assigned to you." }, { status: 403 });
+  }
 
   const e = props.elevations;
   const pages = await queryAll(config.elevationsDb, {
@@ -28,6 +33,7 @@ export async function GET(req: NextRequest) {
         submittedBy: readText(pg, e.submittedBy),
         // Group that last worked on it (Groups DB relation)
         groupId: e.group ? (readRelationIds(pg, e.group)[0] ?? "").replace(/-/g, "") || null : null,
+        groupIds: e.group ? readRelationIds(pg, e.group).map((id) => id.replace(/-/g, "")) : [],
         lastEdited: pg.last_edited_time ?? null,
       };
     })

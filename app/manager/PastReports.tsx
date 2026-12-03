@@ -15,6 +15,7 @@ type Report = {
   to: number | null;
   by: string;
   at: string | null;
+  reportType?: string; // "Progress" or "Assignment"
 };
 
 /** One line per elevation: where it started in the period → where it is now. */
@@ -26,6 +27,7 @@ type ElevationSummary = {
   by: string; // who made the latest report
   at: string | null; // when
   count: number; // reports in the period
+  assignOnly: boolean; // every report in the period was an assignment (no progress)
 };
 type BuildingGroup = { key: string; building: string; rows: ElevationSummary[] };
 type ProjectGroup = {
@@ -74,7 +76,7 @@ export default function PastReports() {
     return () => clearInterval(t);
   }, []);
 
-  const [open, setOpen] = useState(false); // section open/closed
+  const [open, setOpen] = useState(true); // section open/closed
   const [range, setRange] = useState<RangeKey>("7");
   const [reports, setReports] = useState<Report[]>([]);
   const [loading, setLoading] = useState(true);
@@ -115,11 +117,21 @@ export default function PastReports() {
       const eKey = r.elevationId ?? r.id;
       const row = bg.rows.find((x) => x.key === eKey);
       if (!row) {
-        bg.rows.push({ key: eKey, elevation: r.elevation, from: r.from, to: r.to, by: r.by, at: r.at, count: 1 });
+        bg.rows.push({
+          key: eKey,
+          elevation: r.elevation,
+          from: r.from,
+          to: r.to,
+          by: r.by,
+          at: r.at,
+          count: 1,
+          assignOnly: r.reportType === "Assignment",
+        });
         g.elevations += 1;
       } else {
         row.from = r.from; // walk back to the earliest "from"
         row.count += 1;
+        if (r.reportType !== "Assignment") row.assignOnly = false;
       }
     }
     return out;
@@ -187,11 +199,17 @@ export default function PastReports() {
                         {bg.rows.map((row) => {
                           const down = (row.to ?? 0) < (row.from ?? 0);
                           return (
-                            <li key={row.key} className={isToday(row.at) ? "latest" : ""}>
+                            <li key={row.key} className={range !== "today" && isToday(row.at) ? "latest" : ""}>
                               <span className="today-name">{row.elevation}</span>
                               <span className="today-change">
-                                {row.from ?? 0}% → <strong>{row.to ?? 0}%</strong>
-                                {down && <span className="down-flag"> ↓</span>}
+                                {row.assignOnly ? (
+                                  <span className="tag assign-tag">Assignment</span>
+                                ) : (
+                                  <>
+                                    {row.from ?? 0}% → <strong>{row.to ?? 0}%</strong>
+                                    {down && <span className="down-flag"> ↓</span>}
+                                  </>
+                                )}
                                 {row.count > 1 && <span className="past-count"> · {row.count} reports</span>}
                               </span>
                               <span className="today-time">

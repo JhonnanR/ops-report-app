@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { config, props } from "@/lib/config";
 import { findProp, queryAll, readDate, readNumber, readRelationIds, readText } from "@/lib/notion";
 import { buildingPercent, elevationsByBuilding, norm, rollup } from "@/lib/progress";
+import { isAssigned, seesAllProjects } from "@/lib/assignments";
 import { getSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +12,10 @@ const HIDE_DIVISION = "Brick";
 const HIDE_STATUSES = ["Completed"];
 
 export async function GET() {
-  if (!(await getSession())) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+  // PMs and Business Transformation see every project; everyone else only their own (Field Manager).
+  const all = seesAllProjects(session);
 
   const p = props.projects;
   const b = props.buildings;
@@ -66,6 +70,7 @@ export async function GET() {
 
   const projects = projectPages
     .filter((pg) => withElevations.has(norm(pg.id)))
+    .filter((pg) => all || isAssigned(session, pg))
     .map((pg) => {
       // Project % comes from its buildings' %s (weighted by building SQ when all have SQ).
       const w = rollup(buildingsByProject.get(norm(pg.id)) ?? []);
@@ -85,5 +90,5 @@ export async function GET() {
     })
     .filter((x) => x.name);
 
-  return NextResponse.json({ projects });
+  return NextResponse.json({ projects, seesAll: all });
 }

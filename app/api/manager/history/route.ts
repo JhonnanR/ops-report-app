@@ -75,6 +75,10 @@ export async function GET(req: NextRequest) {
     photos: l.photos ? readFiles(pg, l.photos).map((f) => f.url) : [],
     description: l.description ? readText(pg, l.description) : "",
     groupId: l.group ? (readRelationIds(pg, l.group)[0] ?? "").replace(/-/g, "") || null : null,
+    groupIds: l.group ? readRelationIds(pg, l.group).map((id) => id.replace(/-/g, "")) : [],
+    groupMembers: l.groupMembers ? readText(pg, l.groupMembers) : "",
+    crewSize: l.crewSize ? readNumber(pg, l.crewSize) : null,
+    reportType: (l.reportType ? readText(pg, l.reportType) : "") || "Progress",
   }));
 
   return NextResponse.json({ history, nextCursor, enabled: true });

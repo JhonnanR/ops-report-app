@@ -1,5 +1,5 @@
 {
-  "_note": "Property keys the app uses. Run `npm run notion:ids` to replace these names with Notion property IDs, so renaming columns in Notion won't break the app.",
+  "_note": "x",
   "supervisors": {
     "name": "title",
     "email": "POUb",
@@ -10,7 +10,8 @@
   "projects": {
     "name": "title",
     "status": "V%5DdZ",
-    "division": "b%3A%3BZ"
+    "division": "b%3A%3BZ",
+    "fieldManager": "CnXO"
   },
   "buildings": {
     "name": "title",
@@ -51,7 +52,9 @@
     "description": "zXHp",
     "reportId": "%60ADt",
     "group": "wh%3D%7D",
-    "groupMembers": "dj%5D%7B"
+    "groupMembers": "dj%5D%7B",
+    "crewSize": "JyJv",
+    "reportType": "KNHu"
   },
   "groups": {
     "name": "title",

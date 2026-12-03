@@ -37,7 +37,8 @@ type Elevation = {
   percent: number | null;
   submittedBy: string;
   lastEdited: string | null;
-  groupId?: string | null; // group that last worked on it
+  groupId?: string | null; // first crew that last worked on it
+  groupIds?: string[]; // all crews that last worked on it
 };
 type HistoryRow = {
   id: string;
@@ -50,7 +51,11 @@ type HistoryRow = {
   reason: string;
   photos: string[];
   description: string;
-  groupId: string | null; // Worked by
+  groupId: string | null; // Worked by (first crew)
+  groupIds?: string[]; // Worked by (all crews)
+  groupMembers?: string; // names saved with the report (crews + extra people)
+  crewSize?: number | null;
+  reportType?: string; // "Progress" or "Assignment"
 };
 type Filters = {
   supervisor: string;
@@ -515,9 +520,14 @@ export default function ManagerView({ userName }: { userName: string }) {
                                   <span className="caret" />
                                   <span className="tree-title">
                                     <span className="tree-name-text">{el.code || el.name}</span>
-                                    {el.groupId && groupNames[norm(el.groupId)] && (
-                                      <span className="tag tag-soft">{groupNames[norm(el.groupId)]}</span>
-                                    )}
+                                    {(el.groupIds ?? (el.groupId ? [el.groupId] : []))
+                                      .map((id) => groupNames[norm(id)])
+                                      .filter(Boolean)
+                                      .map((name) => (
+                                        <span key={name} className="tag tag-soft">
+                                          {name}
+                                        </span>
+                                      ))}
                                     {doneElevations.has(norm(el.id)) && (
                                       <span className="done-mark" title={`Reported in the last ${CHECK_DAYS} days`}>
                                         ✓
@@ -682,14 +692,28 @@ export default function ManagerView({ userName }: { userName: string }) {
                             </td>
                             <td>{h.elevation}</td>
                             <td>
-                              <span className="nowrap">
-                                {h.from ?? 0}% → <strong>{h.to ?? 0}%</strong>
-                                {(h.to ?? 0) < (h.from ?? 0) && <span className="down-flag"> ↓</span>}
-                              </span>
+                              {h.reportType === "Assignment" ? (
+                                <span className="tag assign-tag">Assignment</span>
+                              ) : (
+                                <span className="nowrap">
+                                  {h.from ?? 0}% → <strong>{h.to ?? 0}%</strong>
+                                  {(h.to ?? 0) < (h.from ?? 0) && <span className="down-flag"> ↓</span>}
+                                </span>
+                              )}
                               {h.reason && <div className="tree-sub">{h.reason}</div>}
                             </td>
                             <td>{h.by}</td>
-                            <td className="nowrap">{h.groupId ? (groupNames[h.groupId] ?? "") : ""}</td>
+                            <td>
+                              <div className="nowrap">
+                                {(h.groupIds?.length ? h.groupIds : h.groupId ? [h.groupId] : [])
+                                  .map((id) => groupNames[norm(id)])
+                                  .filter(Boolean)
+                                  .join(", ")}
+                              </div>
+                              {/* Who was in the crews + extra people, as saved with the report */}
+                              {h.groupMembers && <div className="tree-sub worked-members">{h.groupMembers}</div>}
+                              {h.crewSize != null && <div className="tree-sub">Crew size: {h.crewSize}</div>}
+                            </td>
                             <td className="history-desc">{h.description}</td>
                             <td>
                               {h.photos.length > 0 && (
