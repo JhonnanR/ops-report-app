@@ -554,7 +554,7 @@ input:disabled, select:disabled { background: #eef1f5; color: var(--muted); }
 .row-remove:hover:not(:disabled) { border-color: var(--err); color: var(--err); }
 .crew-section { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px 12px; margin-top: 8px; background: #fafbfc; }
 .crew-section-head { display: flex; justify-content: space-between; align-items: center; padding-right: 48px; }
-.crew-head-count { width: 72px; text-align: center; font-size: 12px; color: var(--muted); }
+.crew-head-count { width: 80px; white-space: nowrap; text-align: center; font-size: 12px; color: var(--muted); }
 .crew-section-note { font-size: 12px; color: var(--muted); }
 .crew-badge { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; }
 .crew-badge.crew { background: #e8eef6; color: var(--brand); }

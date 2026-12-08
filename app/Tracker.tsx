@@ -1363,7 +1363,7 @@ export default function Tracker({
                 <div className="crew-section">
                   <div className="crew-section-head">
                     <span className="crew-badge crew">Crews</span>
-                    <span className="crew-head-count">How many</span>
+                    <span className="crew-head-count"># of Workers</span>
                   </div>
                   {crewIds.map((id) => (
                     <div key={id} className="crew-row">
