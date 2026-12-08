@@ -71,7 +71,6 @@ const countNames = (text: string) =>
     .map((s) => s.trim())
     .filter(Boolean).length;
 
-const EMPTY_PERSON = "@person"; // an "Add individual" row with nobody picked yet
 const LAST_COUNTS_KEY = "ops-report:group-counts"; // last "How many" typed for each crew on this phone
 function lastCounts(): Record<string, string> {
   try {
@@ -354,63 +353,72 @@ export default function Tracker({
   // Group (crew) who did the work. The list comes from the Groups DB in Notion.
   const [groups, setGroups] = useState<Group[]>([]);
   const [groupsEnabled, setGroupsEnabled] = useState(false);
-  // Worked by: one dropdown per crew ("" = not picked yet), plus single people added by hand.
-  const [crewSlots, setCrewSlots] = useState<string[]>([""]);
-  const [people, setPeople] = useState<string[]>([]); // extra people, one name per box
+  // Worked by: one search box for crews and people. Picked ones are listed in two parts: Crews and Individual workers.
+  const [crewSlots, setCrewSlots] = useState<string[]>([]); // picked from the Groups DB (crews and individuals)
+  const [people, setPeople] = useState<string[]>([]); // people typed in that aren't on the list
+  const [newCrews, setNewCrews] = useState<{ name: string; count: string }[]>([]); // crews typed in that aren't on the list
   const [counts, setCounts] = useState<Record<string, string>>({}); // "How many" for each crew picked
+  const [crewQuery, setCrewQuery] = useState(""); // what's typed in the search box
+  const [crewOpen, setCrewOpen] = useState(false); // search list showing
   const groupName = (id?: string | null) => (id ? groups.find((g) => g.id === norm(id))?.name ?? "" : "");
   const activeGroups = groups.filter((g) => g.active);
-  const groupIds = useMemo(() => [...new Set(crewSlots.filter((x) => x && x !== EMPTY_PERSON))], [crewSlots]);
+  const groupIds = useMemo(() => [...new Set(crewSlots.filter(Boolean))], [crewSlots]);
   const extraPeople = people.map((p) => p.trim()).filter(Boolean).join(", ");
   const isIndividual = (id: string) => groups.find((g) => g.id === id)?.individual === true;
+  /** "(Int.) Juan Perez" → "Juan Perez" */
+  const cleanName = (name: string) => name.replace(/^\s*\(int\.?\)\s*/i, "");
   /** How many people for one crew: always 1 for a single person, otherwise what was typed (0 = not filled in). */
   const countFor = (id: string) => (isIndividual(id) ? 1 : Math.max(0, parseInt(counts[id] ?? "", 10) || 0));
+  const newCrewCount = (c: { count: string }) => Math.max(0, parseInt(c.count, 10) || 0);
   // Every crew needs its "How many" filled in (single people are 1 automatically)
-  const countsOk = groupIds.every((id) => countFor(id) > 0);
-  // Crew size = "How many" of each crew + extra people (worked out, not typed)
+  const countsOk = groupIds.every((id) => countFor(id) > 0) && newCrews.every((c) => newCrewCount(c) > 0);
+  // Total people = "How many" of each crew + 1 per individual (worked out, not typed)
   const crewSize = useMemo(
-    () => groupIds.reduce((n, id) => n + countFor(id), 0) + countNames(extraPeople),
-    [groupIds, extraPeople, counts, groups], // eslint-disable-line react-hooks/exhaustive-deps
+    () =>
+      groupIds.reduce((n, id) => n + countFor(id), 0) +
+      newCrews.reduce((n, c) => n + newCrewCount(c), 0) +
+      countNames(extraPeople),
+    [groupIds, extraPeople, counts, groups, newCrews], // eslint-disable-line react-hooks/exhaustive-deps
   );
-  /** Picking a crew: single person → 1; crew → the number used last time on this phone, or blank to fill in. */
-  function fillCount(id: string) {
-    if (!id || id === EMPTY_PERSON) return;
-    setCounts((c) => (c[id] ? c : { ...c, [id]: isIndividual(id) ? "1" : (lastCounts()[id] ?? "") }));
-  }
   function setCountsFor(ids: string[], saved?: Record<string, string>) {
     const remembered = lastCounts();
     const next: Record<string, string> = {};
     for (const id of ids) next[id] = saved?.[id] ?? remembered[id] ?? "";
     setCounts(next);
   }
-  /** Which section a row belongs in: "person" (individual worker) or "crew". */
-  const slotKind = (id: string): "crew" | "person" => (id === EMPTY_PERSON || (id && isIndividual(id)) ? "person" : "crew");
-  /** Options for one dropdown: active crews (or individuals) not picked in another row (+ its own pick, even if inactive). */
-  function crewOptions(index: number) {
-    const mine = crewSlots[index];
-    const kind = slotKind(mine);
-    const takenElsewhere = new Set(crewSlots.filter((id, i) => i !== index && id));
-    const list = activeGroups.filter((g) => !takenElsewhere.has(g.id) && (g.individual === true) === (kind === "person"));
-    const own = groups.find((g) => g.id === mine);
-    if (own && !own.active) list.push(own);
-    return list;
+  const crewIds = groupIds.filter((id) => !isIndividual(id));
+  const personIds = groupIds.filter((id) => isIndividual(id));
+  // Search results: crews and people not picked yet, matching what's typed
+  const crewMatches = useMemo(() => {
+    const q = crewQuery.trim().toLowerCase();
+    const list = activeGroups.filter(
+      (g) => !groupIds.includes(g.id) && (!q || cleanName(g.name).toLowerCase().includes(q) || g.name.toLowerCase().includes(q)),
+    );
+    return { crews: list.filter((g) => !g.individual), people: list.filter((g) => g.individual) };
+  }, [crewQuery, activeGroups, groupIds]); // eslint-disable-line react-hooks/exhaustive-deps
+  const typed = crewQuery.trim();
+  const typedTaken =
+    !typed ||
+    groups.some((g) => cleanName(g.name).toLowerCase() === typed.toLowerCase()) ||
+    newCrews.some((c) => c.name.toLowerCase() === typed.toLowerCase()) ||
+    people.some((p) => p.toLowerCase() === typed.toLowerCase());
+  function pickGroup(id: string) {
+    setCrewSlots((l) => (l.includes(id) ? l : [...l, id]));
+    setCounts((c) => (c[id] ? c : { ...c, [id]: isIndividual(id) ? "1" : (lastCounts()[id] ?? "") }));
+    setCrewQuery("");
+    setCrewOpen(false);
   }
-  const setSlot = (i: number, id: string) => {
-    setCrewSlots((l) => l.map((x, k) => (k === i ? id : x)));
-    fillCount(id);
-  };
-  const removeSlot = (i: number) =>
-    setCrewSlots((l) => {
-      const rest = l.filter((_, k) => k !== i);
-      return rest.length ? rest : [""];
-    });
-  const crewRows = crewSlots.map((id, i) => ({ id, i })).filter((r) => slotKind(r.id) === "crew");
-  const personRows = crewSlots.map((id, i) => ({ id, i })).filter((r) => slotKind(r.id) === "person");
-  const unpicked = (kind: "crew" | "person") =>
-    activeGroups.filter((g) => (g.individual === true) === (kind === "person") && !groupIds.includes(g.id)).length;
-  const setPerson = (i: number, name: string) => setPeople((l) => l.map((x, k) => (k === i ? name : x)));
+  function addNew(kind: "crew" | "person") {
+    if (typedTaken) return;
+    if (kind === "crew") setNewCrews((l) => [...l, { name: typed, count: "" }]);
+    else setPeople((l) => [...l, typed]);
+    setCrewQuery("");
+    setCrewOpen(false);
+  }
+  const removeGroup = (id: string) => setCrewSlots((l) => l.filter((x) => x !== id));
   const removePerson = (i: number) => setPeople((l) => l.filter((_, k) => k !== i));
-  const toSlots = (ids: string[]) => (ids.length ? ids : [""]);
+  const removeNewCrew = (i: number) => setNewCrews((l) => l.filter((_, k) => k !== i));
+  const toSlots = (ids: string[]) => ids;
   const toPeople = (text: string) => text.split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
 
   // Photos for this save (at least 1, up to 3)
@@ -587,6 +595,7 @@ export default function Tracker({
       setCrewSlots(toSlots((d.groupIds ?? []).filter(Boolean)));
       setCountsFor((d.groupIds ?? []).filter(Boolean), d.groupCounts);
       setPeople(toPeople(d.extraPeople ?? ""));
+      setNewCrews(d.newCrews ?? []);
       loadDraftPhotos().then((blobs) => {
         if (blobs.length === 0) return;
         setPhotos(
@@ -613,6 +622,8 @@ export default function Tracker({
     setCrewSlots(toSlots(startCrews));
     setCountsFor(startCrews);
     setPeople([]);
+    setNewCrews([]);
+    setCrewQuery("");
   }, [elevation?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Draft: save everything as it's filled in (a few lines of text on the phone; photos separately).
@@ -631,6 +642,7 @@ export default function Tracker({
       groupIds,
       groupCounts: counts,
       extraPeople,
+      newCrews,
       crewSize: String(crewSize),
       crewSizeTouched: false,
     });
@@ -646,6 +658,7 @@ export default function Tracker({
     groupIds,
     counts,
     extraPeople,
+    newCrews,
   ]);
   useEffect(() => {
     if (restoring.current) return;
@@ -797,7 +810,7 @@ export default function Tracker({
   const reasonOk = !isDecrease || reasonText !== "";
   const photosOk = photos.length > 0 || percent === 0; // no photo needed at 0%
   // At least one crew or extra person (once crews are set up in Notion)
-  const peopleOk = !groupsEnabled || groupIds.length > 0 || countNames(extraPeople) > 0;
+  const peopleOk = !groupsEnabled || groupIds.length > 0 || newCrews.length > 0 || countNames(extraPeople) > 0;
   const groupOk = peopleOk;
   // Assignment: record the crews on the elevation without changing progress (no photo needed)
   const canAssign = elevation !== null && peopleOk && countsOk && !saving && !photoBusy;
@@ -828,6 +841,7 @@ export default function Tracker({
       groupIds,
       groupCounts: Object.fromEntries(groupIds.map((id) => [id, countFor(id)])),
       extraPeople: extraPeople.trim() || undefined,
+      newCrews: newCrews.map((c) => ({ name: c.name, count: newCrewCount(c) })),
       crewSize: crewSize > 0 ? crewSize : null,
       reportType: mode,
       ...(!assignment && isDecrease
@@ -854,9 +868,14 @@ export default function Tracker({
       setReasonOther("");
       setDescription("");
       setPeople([]);
+      setNewCrews([]);
       clearPhotos();
     };
-    const crewsText = [...groupIds.map(groupName).filter(Boolean), ...(extraPeople.trim() ? [extraPeople.trim()] : [])].join(", ");
+    const crewsText = [
+      ...groupIds.map(groupName).filter(Boolean),
+      ...newCrews.map((c) => c.name),
+      ...(extraPeople.trim() ? [extraPeople.trim()] : []),
+    ].join(", ");
 
     /** No signal (or signed out): keep the report on this phone and send it later. */
     async function keepForLater(why: "offline" | "signed-out") {
@@ -874,6 +893,7 @@ export default function Tracker({
         groupIds: payload.groupIds,
         groupCounts: payload.groupCounts,
         extraPeople: payload.extraPeople,
+        newCrews: payload.newCrews,
         crewSize: payload.crewSize,
         reportType: payload.reportType,
         photos: payload.photos,
@@ -1247,135 +1267,203 @@ export default function Tracker({
           )}
           {groupsEnabled && (
             <div className="group-box">
-              <label className="field">Worked by</label>
+              <label className="field" htmlFor="crew-search">
+                Worked by
+              </label>
 
-              {/* ---- Crews: pick the crew + how many people were in it ---- */}
-              <div className="crew-section">
-                <div className="crew-section-head">
-                  <span className="crew-badge crew">Crews</span>
-                  {crewRows.some((r) => r.id) && <span className="crew-head-count"># of Workers</span>}
-                </div>
-                {crewRows.map(({ id, i }) => (
-                  <div key={i} className="crew-row">
-                    <select value={id} onChange={(e) => setSlot(i, e.target.value)} disabled={saving} aria-label="Crew">
-                      <option value="">Pick a crew…</option>
-                      {crewOptions(i).map((g) => (
-                        <option key={g.id} value={g.id}>
-                          {g.name}
-                          {g.active ? "" : " (inactive)"}
-                        </option>
-                      ))}
-                    </select>
-                    {id && (
+              {/* One search box for crews and people: type to find one, or add a new name */}
+              <div className="combo crew-search">
+                <input
+                  id="crew-search"
+                  type="text"
+                  value={crewQuery}
+                  onChange={(e) => {
+                    setCrewQuery(e.target.value);
+                    setCrewOpen(true);
+                  }}
+                  onFocus={() => setCrewOpen(true)}
+                  onBlur={() => setTimeout(() => setCrewOpen(false), 150)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") setCrewOpen(false);
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      const first = crewMatches.crews[0] ?? crewMatches.people[0];
+                      if (typed && first) pickGroup(first.id);
+                    }
+                  }}
+                  placeholder="Search or add a crew / person…"
+                  autoComplete="off"
+                  disabled={saving}
+                  maxLength={80}
+                />
+                {crewOpen && (
+                  <ul className="combo-list crew-list" role="listbox">
+                    {crewMatches.crews.length > 0 && <li className="crew-list-head">Crews</li>}
+                    {crewMatches.crews.map((g) => (
+                      <li
+                        key={g.id}
+                        role="option"
+                        aria-selected={false}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          pickGroup(g.id);
+                        }}
+                      >
+                        <span>{g.name}</span>
+                        <span className="crew-badge crew">Crew</span>
+                      </li>
+                    ))}
+                    {crewMatches.people.length > 0 && <li className="crew-list-head">Individual workers</li>}
+                    {crewMatches.people.map((g) => (
+                      <li
+                        key={g.id}
+                        role="option"
+                        aria-selected={false}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          pickGroup(g.id);
+                        }}
+                      >
+                        <span>{cleanName(g.name)}</span>
+                        <span className="crew-badge person">Person</span>
+                      </li>
+                    ))}
+                    {!typedTaken && (
+                      <>
+                        <li className="crew-list-head">Not on the list?</li>
+                        <li
+                          className="crew-new"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            addNew("crew");
+                          }}
+                        >
+                          <span>+ Add &ldquo;{typed}&rdquo; as a new crew</span>
+                        </li>
+                        <li
+                          className="crew-new"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            addNew("person");
+                          }}
+                        >
+                          <span>+ Add &ldquo;{typed}&rdquo; as a new person</span>
+                        </li>
+                      </>
+                    )}
+                    {crewMatches.crews.length + crewMatches.people.length === 0 && typedTaken && (
+                      <li className="combo-empty">{typed ? "Already added." : "Nothing left to pick."}</li>
+                    )}
+                  </ul>
+                )}
+              </div>
+
+              {/* ---- Crews picked: each needs "How many" ---- */}
+              {(crewIds.length > 0 || newCrews.length > 0) && (
+                <div className="crew-section">
+                  <div className="crew-section-head">
+                    <span className="crew-badge crew">Crews</span>
+                    <span className="crew-head-count">How many</span>
+                  </div>
+                  {crewIds.map((id) => (
+                    <div key={id} className="crew-row">
+                      <span className="crew-name">{groupName(id)}</span>
                       <input
                         type="text"
                         inputMode="numeric"
                         className={`crew-count${countFor(id) === 0 ? " missing" : ""}`}
                         value={counts[id] ?? ""}
-                        onChange={(e) =>
-                          setCounts((c) => ({ ...c, [id]: e.target.value.replace(/\D/g, "").slice(0, 3) }))
-                        }
+                        onChange={(e) => setCounts((c) => ({ ...c, [id]: e.target.value.replace(/\D/g, "").slice(0, 3) }))}
                         placeholder="#"
                         disabled={saving}
                         aria-label={`How many people in ${groupName(id)}`}
                       />
-                    )}
-                    {(crewSlots.length > 1 || id) && (
                       <button
                         type="button"
                         className="row-remove"
-                        onClick={() => removeSlot(i)}
+                        onClick={() => removeGroup(id)}
                         disabled={saving}
                         aria-label="Remove crew"
                         title="Remove"
                       >
                         ×
                       </button>
-                    )}
-                  </div>
-                ))}
-                <button
-                  type="button"
-                  className="btn-tool crew-add-btn"
-                  onClick={() => setCrewSlots((l) => [...l, ""])}
-                  disabled={saving || crewSlots.includes("") || unpicked("crew") === 0}
-                >
-                  Add crew +
-                </button>
-              </div>
+                    </div>
+                  ))}
+                  {newCrews.map((c, i) => (
+                    <div key={`n${i}`} className="crew-row">
+                      <span className="crew-name">
+                        {c.name} <span className="crew-new-tag">new</span>
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        className={`crew-count${newCrewCount(c) === 0 ? " missing" : ""}`}
+                        value={c.count}
+                        onChange={(e) => {
+                          const v = e.target.value.replace(/\D/g, "").slice(0, 3);
+                          setNewCrews((l) => l.map((x, k) => (k === i ? { ...x, count: v } : x)));
+                        }}
+                        placeholder="#"
+                        disabled={saving}
+                        aria-label={`How many people in ${c.name}`}
+                      />
+                      <button
+                        type="button"
+                        className="row-remove"
+                        onClick={() => removeNewCrew(i)}
+                        disabled={saving}
+                        aria-label="Remove crew"
+                        title="Remove"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
 
-              {/* ---- Individual workers: one person each (counts as 1) ---- */}
-              <div className="crew-section">
-                <div className="crew-section-head">
-                  <span className="crew-badge person">Individual workers</span>
-                  <span className="crew-section-note">1 person each</span>
-                </div>
-                {personRows.map(({ id, i }) => (
-                  <div key={i} className="crew-row">
-                    <select value={id === EMPTY_PERSON ? "" : id} onChange={(e) => setSlot(i, e.target.value || EMPTY_PERSON)} disabled={saving} aria-label="Individual worker">
-                      <option value="">Pick a person…</option>
-                      {crewOptions(i).map((g) => (
-                        <option key={g.id} value={g.id}>
-                          {g.name.replace(/^\s*\(int\.?\)\s*/i, "")}
-                          {g.active ? "" : " (inactive)"}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      className="row-remove"
-                      onClick={() => removeSlot(i)}
-                      disabled={saving}
-                      aria-label="Remove person"
-                      title="Remove"
-                    >
-                      ×
-                    </button>
+              {/* ---- Individual workers picked: 1 person each ---- */}
+              {(personIds.length > 0 || people.length > 0) && (
+                <div className="crew-section">
+                  <div className="crew-section-head">
+                    <span className="crew-badge person">Individual workers</span>
+                    <span className="crew-section-note">1 person each</span>
                   </div>
-                ))}
-                {people.map((name, i) => (
-                  <div key={`p${i}`} className="crew-row">
-                    <input
-                      type="text"
-                      value={name}
-                      onChange={(e) => setPerson(i, e.target.value)}
-                      placeholder="Name (not on the list)"
-                      maxLength={80}
-                      disabled={saving}
-                      aria-label={`Extra person ${i + 1}`}
-                      autoFocus={name === "" && i === people.length - 1}
-                    />
-                    <button
-                      type="button"
-                      className="row-remove"
-                      onClick={() => removePerson(i)}
-                      disabled={saving}
-                      aria-label="Remove person"
-                      title="Remove"
-                    >
-                      ×
-                    </button>
-                  </div>
-                ))}
-                <div className="crew-add">
-                  <button
-                    type="button"
-                    className="btn-tool"
-                    onClick={() => setCrewSlots((l) => [...l, EMPTY_PERSON])}
-                    disabled={saving || crewSlots.includes(EMPTY_PERSON) || unpicked("person") === 0}
-                  >
-                    Add individual +
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-tool"
-                    onClick={() => setPeople((l) => [...l, ""])}
-                    disabled={saving || people.some((p) => p.trim() === "")}
-                  >
-                    Name not on the list +
-                  </button>
+                  {personIds.map((id) => (
+                    <div key={id} className="crew-row">
+                      <span className="crew-name">{cleanName(groupName(id))}</span>
+                      <button
+                        type="button"
+                        className="row-remove"
+                        onClick={() => removeGroup(id)}
+                        disabled={saving}
+                        aria-label="Remove person"
+                        title="Remove"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                  {people.map((name, i) => (
+                    <div key={`p${i}`} className="crew-row">
+                      <span className="crew-name">
+                        {name} <span className="crew-new-tag">new</span>
+                      </span>
+                      <button
+                        type="button"
+                        className="row-remove"
+                        onClick={() => removePerson(i)}
+                        disabled={saving}
+                        aria-label="Remove person"
+                        title="Remove"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
                 </div>
-              </div>
+              )}
 
               <div className="crew-size-line">
                 Total people: <strong>{crewSize}</strong>
