@@ -69,6 +69,24 @@ export async function POST(req: NextRequest) {
       : Math.max(0, Math.min(500, Math.round(crewSizeNum)));
   // "Assignment" = record the crews on the elevation without changing progress (no photo needed).
   const isAssignment = body.reportType === "Assignment";
+  // Crews typed in that aren't in the Groups DB: [{ name, count }]
+  const newCrews: { name: string; count: number }[] = Array.isArray(body.newCrews)
+    ? body.newCrews
+        .map((c: { name?: unknown; count?: unknown }) => ({
+          name: typeof c?.name === "string" ? c.name.trim().slice(0, 80) : "",
+          count: Math.max(0, Math.min(200, Math.round(Number(c?.count)) || 0)),
+        }))
+        .filter((c: { name: string }) => c.name)
+        .slice(0, 20)
+    : [];
+  // How many people in each crew: { groupId: 5 }
+  const groupCounts: Record<string, number> = {};
+  if (body.groupCounts && typeof body.groupCounts === "object") {
+    for (const [id, n] of Object.entries(body.groupCounts as Record<string, unknown>)) {
+      const num = Math.round(Number(n));
+      if (isNotionId(id) && Number.isFinite(num) && num > 0) groupCounts[id.replace(/-/g, "")] = Math.min(num, 200);
+    }
+  }
   // When the report was made (offline reports are sent later).
   const reportedAt = reportTime(body.changedAt);
   // Photo upload IDs from /api/upload (1–3, required)
@@ -92,7 +110,7 @@ export async function POST(req: NextRequest) {
   }
 
   // At least one crew or extra person is required once the Groups DB is set up.
-  if (config.groupsDb && groupIds.length === 0 && extraPeople.length === 0) {
+  if (config.groupsDb && groupIds.length === 0 && extraPeople.length === 0 && newCrews.length === 0) {
     return NextResponse.json({ error: "Pick a crew." }, { status: 400 });
   }
 
@@ -157,17 +175,19 @@ export async function POST(req: NextRequest) {
   const now = new Date().toISOString();
 
   // Group members at the time of this report (Groups DB → Members), copied so later changes don't rewrite history.
-  // e.g. "Group A: Person 1, Person 2 · Group B: Person 4 · Extra people: Juan, Pedro"
+  // e.g. "Group A (5): Person 1, Person 2 · (Int.) Juan (1) · Extra people: Pedro"
   let groupMembers = "";
   if (l.groupMembers) {
     const parts: string[] = [];
     const groupPages = await Promise.all(groupIds.map((id) => getPage(id).catch(() => null)));
-    for (const gp of groupPages) {
-      if (!gp) continue;
-      const name = readText(gp, props.groups.name);
+    groupPages.forEach((gp, i) => {
+      if (!gp) return;
+      const count = groupCounts[groupIds[i].replace(/-/g, "")];
+      const name = readText(gp, props.groups.name) + (count ? ` (${count})` : "");
       const members = readText(gp, props.groups.members).replace(/\s*\n\s*/g, ", ");
       parts.push(members ? `${name}: ${members}` : name);
-    }
+    });
+    for (const c of newCrews) parts.push(`${c.name} (${c.count}) [new crew]`);
     if (extraPeople.length) parts.push(`Extra people: ${extraPeople.join(", ")}`);
     groupMembers = parts.join(" · ").slice(0, 2000);
   }

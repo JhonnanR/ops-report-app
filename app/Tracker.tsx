@@ -59,7 +59,7 @@ type Elevation = {
   groupId?: string | null; // first crew that last worked on it
   groupIds?: string[]; // all crews that last worked on it
 };
-type Group = { id: string; name: string; members: string; active: boolean };
+type Group = { id: string; name: string; members: string; active: boolean; individual?: boolean };
 
 const STEP = 5;
 const LAST_GROUP_KEY = "ops-report:last-groups"; // remembers the crews picked last on this phone
@@ -70,6 +70,17 @@ const countNames = (text: string) =>
     .split(/[,\n]/)
     .map((s) => s.trim())
     .filter(Boolean).length;
+
+const EMPTY_PERSON = "@person"; // an "Add individual" row with nobody picked yet
+const LAST_COUNTS_KEY = "ops-report:group-counts"; // last "How many" typed for each crew on this phone
+function lastCounts(): Record<string, string> {
+  try {
+    const v = JSON.parse(localStorage.getItem(LAST_COUNTS_KEY) ?? "{}");
+    return v && typeof v === "object" ? v : {};
+  } catch {
+    return {};
+  }
+}
 
 function lastGroups(): string[] {
   try {
@@ -346,26 +357,57 @@ export default function Tracker({
   // Worked by: one dropdown per crew ("" = not picked yet), plus single people added by hand.
   const [crewSlots, setCrewSlots] = useState<string[]>([""]);
   const [people, setPeople] = useState<string[]>([]); // extra people, one name per box
+  const [counts, setCounts] = useState<Record<string, string>>({}); // "How many" for each crew picked
   const groupName = (id?: string | null) => (id ? groups.find((g) => g.id === norm(id))?.name ?? "" : "");
   const activeGroups = groups.filter((g) => g.active);
-  const groupIds = useMemo(() => [...new Set(crewSlots.filter(Boolean))], [crewSlots]);
+  const groupIds = useMemo(() => [...new Set(crewSlots.filter((x) => x && x !== EMPTY_PERSON))], [crewSlots]);
   const extraPeople = people.map((p) => p.trim()).filter(Boolean).join(", ");
-  // Crew size = members of the picked crews + extra people (worked out, not typed)
-  const crewSize = useMemo(() => {
-    const fromCrews = groupIds.reduce((n, id) => n + countNames(groups.find((g) => g.id === id)?.members ?? ""), 0);
-    return fromCrews + countNames(extraPeople);
-  }, [groupIds, extraPeople, groups]);
-  /** Crews for one dropdown: active ones not picked in another dropdown (+ its own pick, even if inactive). */
+  const isIndividual = (id: string) => groups.find((g) => g.id === id)?.individual === true;
+  /** How many people for one crew: always 1 for a single person, otherwise what was typed (0 = not filled in). */
+  const countFor = (id: string) => (isIndividual(id) ? 1 : Math.max(0, parseInt(counts[id] ?? "", 10) || 0));
+  // Every crew needs its "How many" filled in (single people are 1 automatically)
+  const countsOk = groupIds.every((id) => countFor(id) > 0);
+  // Crew size = "How many" of each crew + extra people (worked out, not typed)
+  const crewSize = useMemo(
+    () => groupIds.reduce((n, id) => n + countFor(id), 0) + countNames(extraPeople),
+    [groupIds, extraPeople, counts, groups], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  /** Picking a crew: single person → 1; crew → the number used last time on this phone, or blank to fill in. */
+  function fillCount(id: string) {
+    if (!id || id === EMPTY_PERSON) return;
+    setCounts((c) => (c[id] ? c : { ...c, [id]: isIndividual(id) ? "1" : (lastCounts()[id] ?? "") }));
+  }
+  function setCountsFor(ids: string[], saved?: Record<string, string>) {
+    const remembered = lastCounts();
+    const next: Record<string, string> = {};
+    for (const id of ids) next[id] = saved?.[id] ?? remembered[id] ?? "";
+    setCounts(next);
+  }
+  /** Which section a row belongs in: "person" (individual worker) or "crew". */
+  const slotKind = (id: string): "crew" | "person" => (id === EMPTY_PERSON || (id && isIndividual(id)) ? "person" : "crew");
+  /** Options for one dropdown: active crews (or individuals) not picked in another row (+ its own pick, even if inactive). */
   function crewOptions(index: number) {
     const mine = crewSlots[index];
+    const kind = slotKind(mine);
     const takenElsewhere = new Set(crewSlots.filter((id, i) => i !== index && id));
-    const list = activeGroups.filter((g) => !takenElsewhere.has(g.id));
+    const list = activeGroups.filter((g) => !takenElsewhere.has(g.id) && (g.individual === true) === (kind === "person"));
     const own = groups.find((g) => g.id === mine);
     if (own && !own.active) list.push(own);
     return list;
   }
-  const setSlot = (i: number, id: string) => setCrewSlots((l) => l.map((x, k) => (k === i ? id : x)));
-  const removeSlot = (i: number) => setCrewSlots((l) => (l.length > 1 ? l.filter((_, k) => k !== i) : [""]));
+  const setSlot = (i: number, id: string) => {
+    setCrewSlots((l) => l.map((x, k) => (k === i ? id : x)));
+    fillCount(id);
+  };
+  const removeSlot = (i: number) =>
+    setCrewSlots((l) => {
+      const rest = l.filter((_, k) => k !== i);
+      return rest.length ? rest : [""];
+    });
+  const crewRows = crewSlots.map((id, i) => ({ id, i })).filter((r) => slotKind(r.id) === "crew");
+  const personRows = crewSlots.map((id, i) => ({ id, i })).filter((r) => slotKind(r.id) === "person");
+  const unpicked = (kind: "crew" | "person") =>
+    activeGroups.filter((g) => (g.individual === true) === (kind === "person") && !groupIds.includes(g.id)).length;
   const setPerson = (i: number, name: string) => setPeople((l) => l.map((x, k) => (k === i ? name : x)));
   const removePerson = (i: number) => setPeople((l) => l.filter((_, k) => k !== i));
   const toSlots = (ids: string[]) => (ids.length ? ids : [""]);
@@ -543,6 +585,7 @@ export default function Tracker({
       setReasonOther(d.reasonOther);
       setDescription(d.description);
       setCrewSlots(toSlots((d.groupIds ?? []).filter(Boolean)));
+      setCountsFor((d.groupIds ?? []).filter(Boolean), d.groupCounts);
       setPeople(toPeople(d.extraPeople ?? ""));
       loadDraftPhotos().then((blobs) => {
         if (blobs.length === 0) return;
@@ -566,7 +609,9 @@ export default function Tracker({
     clearPhotos();
     // Crews: the ones already on this elevation, otherwise the last ones picked on this phone.
     const onElevation = (elevation?.groupIds ?? (elevation?.groupId ? [elevation.groupId] : [])).map(norm);
-    setCrewSlots(toSlots(onElevation.length ? onElevation : lastGroups()));
+    const startCrews = onElevation.length ? onElevation : lastGroups();
+    setCrewSlots(toSlots(startCrews));
+    setCountsFor(startCrews);
     setPeople([]);
   }, [elevation?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -584,6 +629,7 @@ export default function Tracker({
       reasonOther,
       description,
       groupIds,
+      groupCounts: counts,
       extraPeople,
       crewSize: String(crewSize),
       crewSizeTouched: false,
@@ -598,6 +644,7 @@ export default function Tracker({
     reasonOther,
     description,
     groupIds,
+    counts,
     extraPeople,
   ]);
   useEffect(() => {
@@ -753,7 +800,7 @@ export default function Tracker({
   const peopleOk = !groupsEnabled || groupIds.length > 0 || countNames(extraPeople) > 0;
   const groupOk = peopleOk;
   // Assignment: record the crews on the elevation without changing progress (no photo needed)
-  const canAssign = elevation !== null && peopleOk && !saving && !photoBusy;
+  const canAssign = elevation !== null && peopleOk && countsOk && !saving && !photoBusy;
   const canSave =
     elevation !== null &&
     pctText !== "" &&
@@ -761,6 +808,7 @@ export default function Tracker({
     reasonOk &&
     photosOk &&
     groupOk &&
+    countsOk &&
     !saving &&
     !photoBusy;
 
@@ -778,6 +826,7 @@ export default function Tracker({
       photos: photos.map((p) => p.blob),
       description: description.trim() || undefined,
       groupIds,
+      groupCounts: Object.fromEntries(groupIds.map((id) => [id, countFor(id)])),
       extraPeople: extraPeople.trim() || undefined,
       crewSize: crewSize > 0 ? crewSize : null,
       reportType: mode,
@@ -792,6 +841,11 @@ export default function Tracker({
     const label = elevation.code || elevation.name;
     try {
       if (groupIds.length) localStorage.setItem(LAST_GROUP_KEY, JSON.stringify(groupIds));
+      // Remember each crew's "How many" for next time on this phone
+      localStorage.setItem(
+        LAST_COUNTS_KEY,
+        JSON.stringify({ ...lastCounts(), ...Object.fromEntries(groupIds.map((id) => [id, String(countFor(id))])) }),
+      );
     } catch {
       /* ignore */
     }
@@ -818,6 +872,7 @@ export default function Tracker({
         reasonOther: payload.reasonOther,
         description: payload.description,
         groupIds: payload.groupIds,
+        groupCounts: payload.groupCounts,
         extraPeople: payload.extraPeople,
         crewSize: payload.crewSize,
         reportType: payload.reportType,
@@ -1193,82 +1248,142 @@ export default function Tracker({
           {groupsEnabled && (
             <div className="group-box">
               <label className="field">Worked by</label>
-              {crewSlots.map((id, i) => (
-                <div key={i} className="crew-row">
-                  <select
-                    value={id}
-                    onChange={(e) => setSlot(i, e.target.value)}
-                    disabled={saving}
-                    aria-label={`Crew ${i + 1}`}
-                  >
-                    <option value="">Pick a crew…</option>
-                    {crewOptions(i).map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {g.name}
-                        {g.active ? "" : " (inactive)"}
-                      </option>
-                    ))}
-                  </select>
-                  {(crewSlots.length > 1 || id) && (
+
+              {/* ---- Crews: pick the crew + how many people were in it ---- */}
+              <div className="crew-section">
+                <div className="crew-section-head">
+                  <span className="crew-badge crew">Crews</span>
+                  {crewRows.some((r) => r.id) && <span className="crew-head-count"># of Workers</span>}
+                </div>
+                {crewRows.map(({ id, i }) => (
+                  <div key={i} className="crew-row">
+                    <select value={id} onChange={(e) => setSlot(i, e.target.value)} disabled={saving} aria-label="Crew">
+                      <option value="">Pick a crew…</option>
+                      {crewOptions(i).map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.name}
+                          {g.active ? "" : " (inactive)"}
+                        </option>
+                      ))}
+                    </select>
+                    {id && (
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        className={`crew-count${countFor(id) === 0 ? " missing" : ""}`}
+                        value={counts[id] ?? ""}
+                        onChange={(e) =>
+                          setCounts((c) => ({ ...c, [id]: e.target.value.replace(/\D/g, "").slice(0, 3) }))
+                        }
+                        placeholder="#"
+                        disabled={saving}
+                        aria-label={`How many people in ${groupName(id)}`}
+                      />
+                    )}
+                    {(crewSlots.length > 1 || id) && (
+                      <button
+                        type="button"
+                        className="row-remove"
+                        onClick={() => removeSlot(i)}
+                        disabled={saving}
+                        aria-label="Remove crew"
+                        title="Remove"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  className="btn-tool crew-add-btn"
+                  onClick={() => setCrewSlots((l) => [...l, ""])}
+                  disabled={saving || crewSlots.includes("") || unpicked("crew") === 0}
+                >
+                  Add crew +
+                </button>
+              </div>
+
+              {/* ---- Individual workers: one person each (counts as 1) ---- */}
+              <div className="crew-section">
+                <div className="crew-section-head">
+                  <span className="crew-badge person">Individual workers</span>
+                  <span className="crew-section-note">1 person each</span>
+                </div>
+                {personRows.map(({ id, i }) => (
+                  <div key={i} className="crew-row">
+                    <select value={id === EMPTY_PERSON ? "" : id} onChange={(e) => setSlot(i, e.target.value || EMPTY_PERSON)} disabled={saving} aria-label="Individual worker">
+                      <option value="">Pick a person…</option>
+                      {crewOptions(i).map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.name.replace(/^\s*\(int\.?\)\s*/i, "")}
+                          {g.active ? "" : " (inactive)"}
+                        </option>
+                      ))}
+                    </select>
                     <button
                       type="button"
                       className="row-remove"
                       onClick={() => removeSlot(i)}
                       disabled={saving}
-                      aria-label="Remove crew"
+                      aria-label="Remove person"
                       title="Remove"
                     >
                       ×
                     </button>
-                  )}
-                </div>
-              ))}
-              {people.map((name, i) => (
-                <div key={`p${i}`} className="crew-row">
-                  <input
-                    type="text"
-                    value={name}
-                    onChange={(e) => setPerson(i, e.target.value)}
-                    placeholder="Person's name"
-                    maxLength={80}
-                    disabled={saving}
-                    aria-label={`Extra person ${i + 1}`}
-                    autoFocus={name === "" && i === people.length - 1}
-                  />
+                  </div>
+                ))}
+                {people.map((name, i) => (
+                  <div key={`p${i}`} className="crew-row">
+                    <input
+                      type="text"
+                      value={name}
+                      onChange={(e) => setPerson(i, e.target.value)}
+                      placeholder="Name (not on the list)"
+                      maxLength={80}
+                      disabled={saving}
+                      aria-label={`Extra person ${i + 1}`}
+                      autoFocus={name === "" && i === people.length - 1}
+                    />
+                    <button
+                      type="button"
+                      className="row-remove"
+                      onClick={() => removePerson(i)}
+                      disabled={saving}
+                      aria-label="Remove person"
+                      title="Remove"
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+                <div className="crew-add">
                   <button
                     type="button"
-                    className="row-remove"
-                    onClick={() => removePerson(i)}
-                    disabled={saving}
-                    aria-label="Remove person"
-                    title="Remove"
+                    className="btn-tool"
+                    onClick={() => setCrewSlots((l) => [...l, EMPTY_PERSON])}
+                    disabled={saving || crewSlots.includes(EMPTY_PERSON) || unpicked("person") === 0}
                   >
-                    ×
+                    Add individual +
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-tool"
+                    onClick={() => setPeople((l) => [...l, ""])}
+                    disabled={saving || people.some((p) => p.trim() === "")}
+                  >
+                    Name not on the list +
                   </button>
                 </div>
-              ))}
-              <div className="crew-add">
-                <button
-                  type="button"
-                  className="btn-tool"
-                  onClick={() => setCrewSlots((l) => [...l, ""])}
-                  disabled={saving || crewSlots.includes("") || groupIds.length >= activeGroups.length}
-                >
-                  Add group +
-                </button>
-                <button
-                  type="button"
-                  className="btn-tool"
-                  onClick={() => setPeople((l) => [...l, ""])}
-                  disabled={saving || people.some((p) => p.trim() === "")}
-                >
-                  Add extra person +
-                </button>
               </div>
+
               <div className="crew-size-line">
-                Crew size: <strong>{crewSize}</strong>
+                Total people: <strong>{crewSize}</strong>
               </div>
-              {!peopleOk && <div className="hint photo-required">Pick a crew.</div>}
+              {!peopleOk && <div className="hint photo-required">Pick a crew or an individual worker.</div>}
+              {peopleOk && !countsOk && (
+                <div className="hint photo-required">Enter how many people are in each crew.</div>
+              )}
             </div>
           )}
           {elevation && (

@@ -2,72 +2,73 @@
   "_note": "x",
   "supervisors": {
     "name": "title",
-    "email": "POUb",
-    "password": "wF%3Af",
-    "active": "%7Bj_V",
-    "role": "%3B%3FBq"
+    "email": "Email",
+    "password": "Password",
+    "active": "Active",
+    "role": "Role"
   },
   "projects": {
     "name": "title",
-    "status": "V%5DdZ",
-    "division": "b%3A%3BZ",
-    "fieldManager": "CnXO"
+    "status": "Status",
+    "division": "Division",
+    "fieldManager": "Field Manager"
   },
   "buildings": {
     "name": "title",
-    "type": "%7CC%3Dn",
-    "number": "%3BIr%3E",
-    "project": "%7BSZ~",
-    "lastReported": "%3FBbK",
-    "progress": "HBVK",
-    "completed": "%3DK%7B%5C",
-    "sq": "zv~a"
+    "type": "Building Type",
+    "number": "Bldg #",
+    "project": "Project v2",
+    "lastReported": "Last Progress Reported",
+    "progress": "Progress %",
+    "completed": "Completed",
+    "sq": "SQ. (Gross)"
   },
   "elevations": {
     "code": "title",
-    "name": "d%5E%3BA",
-    "building": "Wbr%7C",
-    "percent": "S%7Bmz",
-    "completed": "KzON",
-    "submittedBy": "akqz",
-    "submitterEmail": "AZMg",
-    "sq": "AHPM",
-    "elevCode": "YD%5Ba",
-    "latestPhoto": "DiaX",
-    "group": "mD%60%5D"
+    "name": "Elev. Name",
+    "building": "Bldg Name",
+    "percent": "% Complete (Elevations)",
+    "completed": "Completed",
+    "submittedBy": "Submitted By",
+    "submitterEmail": "Submitter Email",
+    "sq": "SQ. (Gross)",
+    "elevCode": "Elevation Code",
+    "latestPhoto": "Latest Photo",
+    "group": "Group"
   },
   "log": {
     "title": "title",
-    "elevation": "po%3Aa",
-    "building": "%3Bx%3CB",
-    "from": "FTwY",
-    "to": "%5DXPr",
-    "changedBy": "%3A%3FZ_",
-    "changedByEmail": "%7D%5Bvl",
-    "changedAt": "T%5B%7B%3F",
-    "reason": "urBG",
-    "reasonOther": "%60iFn",
-    "photos": "q%3Fh%3D",
-    "reportNo": "oQq%3D",
-    "description": "zXHp",
-    "reportId": "%60ADt",
-    "group": "wh%3D%7D",
-    "groupMembers": "dj%5D%7B",
-    "crewSize": "JyJv",
-    "reportType": "KNHu"
+    "elevation": "Elevation",
+    "building": "Building",
+    "from": "From %",
+    "to": "To %",
+    "changedBy": "Changed By",
+    "changedByEmail": "Changed By Email",
+    "changedAt": "Changed At",
+    "reason": "Reason",
+    "reasonOther": "Other Reason",
+    "photos": "Photos",
+    "reportNo": "Report Number",
+    "description": "Description",
+    "reportId": "Report ID",
+    "group": "Group",
+    "groupMembers": "Group Members",
+    "crewSize": "Crew Size",
+    "reportType": "Report Type"
   },
   "groups": {
     "name": "title",
-    "members": "gAH%3B",
-    "active": "FwC%5B"
+    "members": "Members",
+    "active": "Active",
+    "type": "Type"
   },
   "appReports": {
     "title": "title",
-    "type": "Y%3E%3DW",
-    "description": "BE%3A%3B",
-    "urgent": "GJOV",
-    "submittedBy": "%5CBic",
-    "submittedByEmail": "LMY%5B",
-    "page": "KAkr"
+    "type": "Type",
+    "description": "Description",
+    "urgent": "Urgent",
+    "submittedBy": "Submitted By",
+    "submittedByEmail": "Submitted By Email",
+    "page": "Page"
   }
 }

@@ -91,6 +91,9 @@ export async function getJsonCached<T>(url: string, key: string): Promise<{ data
 
 /* ---------------- Outbox (reports waiting to send) ---------------- */
 
+/** A crew typed in on the report that isn't in the Groups DB yet. */
+export type NewCrew = { name: string; count: number };
+
 export type OutboxItem = {
   id: string; // unique report ID (stops a report from being saved twice)
   createdAt: string; // when the report was actually made
@@ -103,7 +106,9 @@ export type OutboxItem = {
   description?: string;
   groupId?: string; // (older outbox items) one crew
   groupIds?: string[]; // crews who did the work
+  groupCounts?: Record<string, number>; // how many people in each crew
   extraPeople?: string; // "Juan, Pedro"
+  newCrews?: NewCrew[]; // crews typed in that aren't in the Groups DB
   crewSize?: number | null;
   reportType?: "Progress" | "Assignment";
   photos: Blob[];
@@ -207,7 +212,9 @@ export type ReportPayload = {
   photos: Blob[];
   description?: string;
   groupIds?: string[];
+  groupCounts?: Record<string, number>;
   extraPeople?: string;
+  newCrews?: NewCrew[];
   crewSize?: number | null;
   reportType?: "Progress" | "Assignment";
   reason?: string;
@@ -244,7 +251,9 @@ export async function sendReport(r: ReportPayload): Promise<{ buildingPercent?: 
         photoIds,
         description: r.description || undefined,
         groupIds: r.groupIds?.length ? r.groupIds : undefined,
+        groupCounts: r.groupCounts,
         extraPeople: r.extraPeople || undefined,
+        newCrews: r.newCrews?.length ? r.newCrews : undefined,
         crewSize: r.crewSize ?? undefined,
         reportType: r.reportType || "Progress",
         reason: r.reason || undefined,
@@ -281,7 +290,9 @@ export async function flushOutbox(onProgress?: (done: number, total: number) => 
         photos: item.photos,
         description: item.description,
         groupIds: item.groupIds ?? (item.groupId ? [item.groupId] : []),
+        groupCounts: item.groupCounts,
         extraPeople: item.extraPeople,
+        newCrews: item.newCrews,
         crewSize: item.crewSize ?? null,
         reportType: item.reportType ?? "Progress",
         reason: item.reason,
@@ -325,7 +336,9 @@ export type Draft = {
   reasonOther: string;
   description: string;
   groupIds: string[];
+  groupCounts?: Record<string, string>; // what's typed in each crew's "How many" box
   extraPeople: string;
+  newCrews?: { name: string; count: string }[];
   crewSize: string; // what's typed in the box ("" = blank)
   crewSizeTouched: boolean; // typed by hand (stop auto-filling)
   savedAt: number;

@@ -5,9 +5,15 @@ import { getSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
+/** Type column wins when it's filled in; otherwise "(Int.) Name" means one person. */
+function isIndividual(name: string, type: string): boolean {
+  if (type) return /individual|person|persona/i.test(type);
+  return /^\s*\(int\.?\)/i.test(name);
+}
+
 /**
  * GET /api/groups
- * The crews/groups from the Groups DB: { id, name, members, active }, sorted by name.
+ * The crews/groups from the Groups DB: { id, name, members, active, individual }, sorted by name.
  * The Report page lists the active ones in its "Group" dropdown; both pages use the names.
  */
 export async function GET() {
@@ -22,6 +28,8 @@ export async function GET() {
       name: readText(pg, g.name),
       members: readText(pg, g.members),
       active: findProp(pg, g.active)?.checkbox === true,
+      // A single person (not a crew): Type = "Individual" in Notion, or a name starting with "(Int.)"
+      individual: isIndividual(readText(pg, g.name), g.type ? readText(pg, g.type) : ""),
     }))
     .filter((x) => x.name)
     .sort((a, z) => a.name.localeCompare(z.name, undefined, { numeric: true }));
