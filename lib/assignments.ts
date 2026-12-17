@@ -1,47 +1,37 @@
 import "server-only";
 import { isManager } from "./access";
 import { props } from "./config";
-import { findProp, getPage, readRelationIds, type NotionPage } from "./notion";
+import { getPage, readRelationIds, type NotionPage } from "./notion";
 import type { Session } from "./session";
 
 /**
  * Who sees which projects:
  * - Project Manager / Business Transformation (Role) → every project.
- * - Everyone else → only projects whose "Field Manager" (Project DB v2) includes their name.
- *
- * A Field Manager option matches when it equals the person's full name or their first name
- * (case-insensitive). E.g. "William" matches "William Pérez"; "EJ" matches "EJ".
+ * - Everyone else → only projects that link to them (Authorized Supervisors) in
+ *   Project DB v2 "Field Manager2" or "Project Manager 2".
  */
 export function seesAllProjects(session: Pick<Session, "role"> | null | undefined): boolean {
   return isManager(session);
 }
 
-const clean = (s: string) =>
-  s
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "") // é → e
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, " ");
+const norm = (id: string) => id.replace(/-/g, "").toLowerCase();
 
-/** The Field Manager names on a project page. */
-export function fieldManagers(project: NotionPage): string[] {
-  const p = findProp(project, props.projects.fieldManager);
-  if (p?.type === "multi_select") return (p.multi_select ?? []).map((o: { name: string }) => o.name);
-  if (p?.type === "select") return p.select?.name ? [p.select.name] : [];
-  if (p?.type === "rich_text") return [(p.rich_text ?? []).map((t: { plain_text: string }) => t.plain_text).join("")];
-  return [];
+/**
+ * The people assigned to a project: Project DB v2 "Field Manager2" and "Project Manager 2".
+ * Both are relations to Authorized Supervisors, so we compare page ids (no name matching).
+ */
+export function assignedPeople(project: NotionPage): string[] {
+  const ids: string[] = [];
+  for (const key of [props.projects.fieldManagers, props.projects.projectManagers]) {
+    if (key) ids.push(...readRelationIds(project, key).map(norm));
+  }
+  return ids;
 }
 
-/** Does this person's name match one of the project's Field Managers? */
-export function isAssigned(session: Pick<Session, "name">, project: NotionPage): boolean {
-  const full = clean(session.name ?? "");
-  if (!full) return false;
-  const first = full.split(" ")[0];
-  return fieldManagers(project).some((opt) => {
-    const o = clean(opt);
-    return o !== "" && (o === full || o === first || full.startsWith(o + " "));
-  });
+/** Is this person linked to the project as its Field Manager or Project Manager? */
+export function isAssigned(session: Pick<Session, "id">, project: NotionPage): boolean {
+  const me = norm(session.id ?? "");
+  return me !== "" && assignedPeople(project).includes(me);
 }
 
 /** Can this person open/report on this project? */
