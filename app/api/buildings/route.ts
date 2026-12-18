@@ -37,6 +37,7 @@ export async function GET(req: NextRequest) {
         type: readText(pg, b.type),
         number: readNumber(pg, b.number),
         elevationCount: rows.length,
+        notStarted: rows.filter((r) => r.percent <= 0).length, // elevations still at 0% (Assign tab)
         sqCount: bp.method === "weighted" ? bp.included : 0, // elevations that have SQ
         percent: bp.percent === null ? null : Math.round(bp.percent),
         lastReported: readDate(pg, b.lastReported),

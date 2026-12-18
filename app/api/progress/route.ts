@@ -99,8 +99,16 @@ export async function POST(req: NextRequest) {
     : [];
 
   if (!isNotionId(elevationId)) return NextResponse.json({ error: "Invalid elevation" }, { status: 400 });
-  if (!isAssignment && (!Number.isInteger(percent) || percent < 0 || percent > 100)) {
-    return NextResponse.json({ error: "Percent must be a whole number from 0 to 100." }, { status: 400 });
+  if (!isAssignment && (!Number.isInteger(percent) || percent < 1 || percent > 100)) {
+    return NextResponse.json(
+      {
+        error:
+          percent === 0
+            ? "Reports start above 0%. To put crews on an elevation before work starts, use the Assign tab."
+            : "Percent must be a whole number from 1 to 100.",
+      },
+      { status: 400 },
+    );
   }
 
   const e = props.elevations;
@@ -108,8 +116,8 @@ export async function POST(req: NextRequest) {
   const l = props.log;
 
   const photosEnabled = Boolean(config.logDb && l.photos);
-  // A photo is required with every progress report (not with assignments or a report at 0%).
-  if (!isAssignment && percent !== 0 && photosEnabled && photoIds.length === 0) {
+  // A photo is required with every progress report (not with assignments).
+  if (!isAssignment && photosEnabled && photoIds.length === 0) {
     return NextResponse.json({ error: "Add at least 1 photo to save this report." }, { status: 400 });
   }
 

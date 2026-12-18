@@ -42,6 +42,8 @@ export async function GET() {
   const elevByBuilding = elevationsByBuilding(elevationPages);
   const buildingsByProject = new Map<string, { percent: number | null; sq: number | null }[]>();
   const lastReportedByProject = new Map<string, string>();
+  // Elevations still at 0% per project (the Assign tab only lists projects that have some).
+  const notStartedByProject = new Map<string, number>();
   // Buildings fully at 100% vs buildings that have elevations, per project.
   const countsByProject = new Map<string, { done: number; total: number }>();
   for (const bp of buildingPages) {
@@ -59,6 +61,7 @@ export async function GET() {
         countsByProject.set(key, c);
       }
       if (rows.length) withElevations.add(key);
+      notStartedByProject.set(key, (notStartedByProject.get(key) ?? 0) + rows.filter((r) => r.percent <= 0).length);
       if (!buildingsByProject.has(key)) buildingsByProject.set(key, []);
       buildingsByProject.get(key)!.push(row);
       // Most recent report across the project's buildings
@@ -86,6 +89,7 @@ export async function GET() {
         lastReported: lastReportedByProject.get(norm(pg.id)) ?? null,
         bldgDone: countsByProject.get(norm(pg.id))?.done ?? 0, // buildings fully at 100%
         bldgTotal: countsByProject.get(norm(pg.id))?.total ?? 0, // buildings that have elevations
+        notStarted: notStartedByProject.get(norm(pg.id)) ?? 0, // elevations still at 0%
       };
     })
     .filter((x) => x.name);

@@ -40,6 +40,7 @@ type Project = {
   included: number; // buildings counted (have SQ + elevations)
   total: number; // all buildings
   bldgTotal?: number; // buildings that have elevations
+  notStarted?: number; // elevations still at 0%
 };
 type Building = {
   id: string;
@@ -47,6 +48,7 @@ type Building = {
   type: string;
   number: number | null;
   elevationCount: number;
+  notStarted?: number; // elevations still at 0%
   sqCount: number; // elevations that have SQ (0 = using simple average)
   percent: number | null; // weighted by elevation SQ (or simple average if none have SQ)
 };
@@ -913,61 +915,69 @@ export default function Tracker({
 
   const projectOptions: Option[] = useMemo(
     () =>
-      projects.map((p) => ({
-        id: p.id,
-        label: p.name,
-        tag: p.percent !== null ? `${p.percent}% completed` : "No progress yet",
-        ...countMark(
-          doneByProject.get(norm(p.id))?.size ?? 0,
-          p.bldgTotal ?? p.total,
-          "bldg.",
-        ),
-      })),
-    [projects, doneByProject],
+      projects
+        // Assign tab: only projects that still have elevations at 0%
+        .filter((p) => !assignMode || (p.notStarted ?? 0) > 0)
+        .map((p) => ({
+          id: p.id,
+          label: p.name,
+          tag:
+            p.percent !== null ? `${p.percent}% completed` : "No progress yet",
+          ...countMark(
+            doneByProject.get(norm(p.id))?.size ?? 0,
+            p.bldgTotal ?? p.total,
+            "bldg.",
+          ),
+        })),
+    [projects, doneByProject, assignMode],
   );
   const buildingOptions: Option[] = useMemo(
     () =>
-      buildings.map((b) => ({
-        id: b.id,
-        // Amenities (Cabana, Clubhouse…) show their type as the name; regular buildings show "B1" + type bubble.
-        label: isAmenity(b.type)
-          ? b.type.trim()
-          : b.number !== null
-            ? `B${b.number}`
-            : buildingLabel(b.name),
-        middle:
-          b.type && !isAmenity(b.type)
-            ? b.type.replace(/^bldg\s+/i, "")
-            : undefined,
-        tag: b.percent !== null ? `${b.percent}% completed` : "No elevations",
-        ...countMark(
-          doneByBuilding.get(norm(b.id))?.size ?? 0,
-          b.elevationCount,
-          "elev.",
-        ),
-      })),
-    [buildings, doneByBuilding],
+      buildings
+        .filter((b) => !assignMode || (b.notStarted ?? 0) > 0)
+        .map((b) => ({
+          id: b.id,
+          // Amenities (Cabana, Clubhouse…) show their type as the name; regular buildings show "B1" + type bubble.
+          label: isAmenity(b.type)
+            ? b.type.trim()
+            : b.number !== null
+              ? `B${b.number}`
+              : buildingLabel(b.name),
+          middle:
+            b.type && !isAmenity(b.type)
+              ? b.type.replace(/^bldg\s+/i, "")
+              : undefined,
+          tag: b.percent !== null ? `${b.percent}% completed` : "No elevations",
+          ...countMark(
+            doneByBuilding.get(norm(b.id))?.size ?? 0,
+            b.elevationCount,
+            "elev.",
+          ),
+        })),
+    [buildings, doneByBuilding, assignMode],
   );
   const elevationOptions: Option[] = useMemo(
     () =>
-      elevations.map((e) => ({
-        id: e.id,
-        label: e.code || e.name,
-        // crews that last worked on it: "Group A" or "Group A +1"
-        middle: (() => {
-          const names = (e.groupIds ?? (e.groupId ? [e.groupId] : []))
-            .map(groupName)
-            .filter(Boolean);
-          return names.length
-            ? names.length > 1
-              ? `${names[0]} +${names.length - 1}`
-              : names[0]
-            : undefined;
-        })(),
-        tag: `Currently ${e.percent ?? 0}%`,
-        done: doneToday.has(norm(e.id)),
-      })),
-    [elevations, doneToday, groups], // eslint-disable-line react-hooks/exhaustive-deps
+      elevations
+        .filter((e) => !assignMode || (e.percent ?? 0) <= 0)
+        .map((e) => ({
+          id: e.id,
+          label: e.code || e.name,
+          // crews that last worked on it: "Group A" or "Group A +1"
+          middle: (() => {
+            const names = (e.groupIds ?? (e.groupId ? [e.groupId] : []))
+              .map(groupName)
+              .filter(Boolean);
+            return names.length
+              ? names.length > 1
+                ? `${names[0]} +${names.length - 1}`
+                : names[0]
+              : undefined;
+          })(),
+          tag: `Currently ${e.percent ?? 0}%`,
+          done: doneToday.has(norm(e.id)),
+        })),
+    [elevations, doneToday, groups, assignMode], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   const isDecrease = elevation !== null && pctText !== "" && percent < current;
@@ -978,7 +988,7 @@ export default function Tracker({
       : ""
     : reasonChoice;
   const reasonOk = !isDecrease || reasonText !== "";
-  const photosOk = photos.length > 0 || percent === 0; // no photo needed at 0%
+  const photosOk = photos.length > 0; // every progress report needs a photo
   // At least one crew or extra person (once crews are set up in Notion)
   const peopleOk =
     !groupsEnabled ||
@@ -992,6 +1002,7 @@ export default function Tracker({
   const canSave =
     elevation !== null &&
     pctText !== "" &&
+    percent > 0 && // 0% isn't a report: crews before work starts go on the Assign tab
     percent !== current &&
     reasonOk &&
     photosOk &&
@@ -1338,6 +1349,14 @@ export default function Tracker({
                 disabled={loading === "projects"}
                 emptyText="No project matches"
               />
+              {assignMode &&
+                loading !== "projects" &&
+                projects.length > 0 &&
+                projectOptions.length === 0 && (
+                  <div className="hint">
+                    No projects with elevations still at 0%.
+                  </div>
+                )}
               {!canManage &&
                 loading !== "projects" &&
                 projects.length === 0 && (
@@ -1489,6 +1508,12 @@ export default function Tracker({
                     </div>
                   </div>
                 )}
+                {!assignMode && elevation && percent === 0 && (
+                  <div className="hint photo-required">
+                    Reports start above 0%. To put crews on an elevation before
+                    work starts, use the Assign tab.
+                  </div>
+                )}
                 {elevation &&
                   (elevation.submittedBy || elevation.lastEdited) && (
                     <div className="hint">
@@ -1547,11 +1572,7 @@ export default function Tracker({
                 {!assignMode && elevation && (
                   <div className="photos">
                     <div className="photos-head">
-                      <span className="photos-title">
-                        {percent === 0
-                          ? "Photos (optional at 0%)"
-                          : "Photos (at least 1)"}
-                      </span>
+                      <span className="photos-title">Photos (at least 1)</span>
                     </div>
                     <div className="photo-row">
                       {photos.map((p) => (
