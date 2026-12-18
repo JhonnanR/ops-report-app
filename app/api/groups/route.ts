@@ -20,13 +20,14 @@ export async function GET() {
   if (!(await getSession())) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
   if (!config.groupsDb) return NextResponse.json({ groups: [], enabled: false });
 
-  const g = props.groups;
+  // members / type are optional columns: they may be missing from lib/notion-props.json
+  const g = props.groups as { name: string; active: string; members?: string; type?: string };
   const pages = await queryAll(config.groupsDb, {});
   const groups = pages
     .map((pg) => ({
       id: pg.id.replace(/-/g, ""),
       name: readText(pg, g.name),
-      members: readText(pg, g.members),
+      members: g.members ? readText(pg, g.members) : "",
       active: findProp(pg, g.active)?.checkbox === true,
       // A single person (not a crew): Type = "Individual" in Notion, or a name starting with "(Int.)"
       individual: isIndividual(readText(pg, g.name), g.type ? readText(pg, g.type) : ""),

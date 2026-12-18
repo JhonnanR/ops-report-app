@@ -188,7 +188,8 @@ export async function POST(req: NextRequest) {
       if (!gp) return;
       const count = groupCounts[groupIds[i].replace(/-/g, "")];
       const name = readText(gp, props.groups.name) + (count ? ` (${count})` : "");
-      const members = readText(gp, props.groups.members).replace(/\s*\n\s*/g, ", ");
+      const membersKey = (props.groups as { members?: string }).members; // optional column
+      const members = membersKey ? readText(gp, membersKey).replace(/\s*\n\s*/g, ", ") : "";
       parts.push(members ? `${name}: ${members}` : name);
     });
     for (const c of newCrews) parts.push(`${c.name} (${c.count}) [new crew]`);
