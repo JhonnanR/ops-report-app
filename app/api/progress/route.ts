@@ -13,6 +13,7 @@ import {
 } from "@/lib/notion";
 import { buildingPercent, elevationsByBuilding, norm } from "@/lib/progress";
 import { canAccessBuilding, seesAllProjects } from "@/lib/assignments";
+import { canAssignCrews } from "@/lib/access";
 import { getSession } from "@/lib/session";
 
 /** Building % (0–100) after this save: weighted by elevation SQ, or simple average if none have SQ. */
@@ -69,6 +70,9 @@ export async function POST(req: NextRequest) {
       : Math.max(0, Math.min(500, Math.round(crewSizeNum)));
   // "Assignment" = record the crews on the elevation without changing progress (no photo needed).
   const isAssignment = body.reportType === "Assignment";
+  if (isAssignment && !canAssignCrews(session)) {
+    return NextResponse.json({ error: "Only Field Managers and Project Managers can assign crews." }, { status: 403 });
+  }
   // Crews typed in that aren't in the Groups DB: [{ name, count }]
   const newCrews: { name: string; count: number }[] = Array.isArray(body.newCrews)
     ? body.newCrews

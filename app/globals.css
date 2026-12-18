@@ -582,3 +582,30 @@ input.crew-count.missing { border-color: var(--err); background: #fdecea; }
 }
 .btn.btn-assign:hover:not(:disabled) { background: #e8eef6; }
 .btn.btn-assign:disabled { border-color: var(--border); color: var(--muted); background: #fff; }
+
+/* =============== Assign tab =============== */
+.assign-title { margin: 0 0 6px; text-align: left; font-size: 20px; font-weight: 700; }
+.fm-box { margin-top: 14px; }
+.fm-current { list-style: none; margin: 0 0 4px; padding: 0; }
+.fm-current .crew-row:first-child { margin-top: 0; }
+.fm-add-label { margin-top: 14px; }
+.fm-state { min-height: 18px; margin-top: 6px; font-size: 13px; color: var(--ok); }
+.assign-toggle {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 0; margin: 4px 0 10px;
+  border: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-align: left;
+}
+.assign-toggle .section-caret { font-size: 20px; margin: 0; }
+.assign-toggle .assign-title { margin: 0; }
+.assign-toggle:hover .section-caret { color: var(--brand); }
+
+/* Assign tab: each section is one outlined box; the step cards inside sit flat */
+.no-box { display: contents; }
+.assign-box {
+  background: var(--card); border: 1.5px solid var(--border); border-radius: 14px;
+  padding: 14px 16px 16px; margin-bottom: 16px; border-top: 4px solid var(--brand);
+}
+.assign-box .assign-toggle { margin: 0 0 8px; }
+.assign-box .card {
+  border: 0; border-top: 1px solid var(--border); border-radius: 0;
+  padding: 14px 0 4px; margin: 0; background: transparent;
+}

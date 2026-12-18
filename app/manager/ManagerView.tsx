@@ -397,6 +397,9 @@ export default function ManagerView({ userName }: { userName: string }) {
         <Link className="tab" href="/">
           Report
         </Link>
+        <Link className="tab" href="/assign">
+          Assign
+        </Link>
         <span className="tab active">Manager view</span>
       </nav>
 
