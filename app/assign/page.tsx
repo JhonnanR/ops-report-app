@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { canAssignCrews, isManager } from "@/lib/access";
+import { config } from "@/lib/config";
 import { getSession } from "@/lib/session";
 import Tracker from "../Tracker";
 
@@ -18,6 +19,7 @@ export default async function AssignPage() {
       canManage={manager}
       canAssign
       showFieldManagers={manager}
+      changeOrdersEnabled={!!config.changeOrdersDb}
     />
   );
 }

@@ -5,14 +5,15 @@
     "email": "POUb",
     "password": "wF%3Af",
     "active": "%7Bj_V",
-    "role": "%3B%3FBq"
+    "role": "%3B%3FBq",
+    "notionUser": "kiBt"
   },
   "projects": {
     "name": "title",
     "status": "V%5DdZ",
     "division": "b%3A%3BZ",
-    "fieldManagers": "jFQn",
-    "projectManagers": "V%40B%3B"
+    "fieldManagers": "Field Manager2",
+    "projectManagers": "Project Manager 2"
   },
   "buildings": {
     "name": "title",
@@ -69,5 +70,19 @@
     "submittedBy": "%5CBic",
     "submittedByEmail": "LMY%5B",
     "page": "KAkr"
+  },
+  "changeOrders": {
+    "title": "title",
+    "status": "l%5Dy%3D",
+    "project": "mSMb",
+    "building": "%3A%7DRO",
+    "elevations": "WcsH",
+    "labor": "%7C%60d%3D",
+    "time": "W~D%7D",
+    "materials": "TBqa",
+    "notes": "YgET",
+    "price": "w%5Bx%60",
+    "requestedBy": "EzQ%3B",
+    "completed": "qyv%5D"
   }
 }

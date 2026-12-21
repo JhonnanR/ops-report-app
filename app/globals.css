@@ -609,3 +609,63 @@ input.crew-count.missing { border-color: var(--err); background: #fdecea; }
   border: 0; border-top: 1px solid var(--border); border-radius: 0;
   padding: 14px 0 4px; margin: 0; background: transparent;
 }
+
+/* =============== Change orders tab =============== */
+.co-fields { margin-bottom: 6px; }
+input.co-time { max-width: 120px; }
+.co-shortcut { display: inline-block; margin-top: 12px; font-size: 14px; font-weight: 600; color: var(--brand-2); }
+.co-list { list-style: none; margin: 0; padding: 0; }
+.co-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); }
+.co-row:first-child { border-top: 0; }
+.co-main { flex: 1; min-width: 0; }
+.co-title { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.co-where { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
+.tag.co-status { flex: none; font-weight: 600; }
+.co-requested { background: #fff4d6; color: #7a5200; }
+.co-pending-approval { background: #f3e8dc; color: #6b4423; }
+.co-approved { background: #e7f5ee; color: var(--ok); }
+.co-hold { background: #ffeedd; color: #9a4f00; }
+.co-not-approved { background: #fbe7ef; color: #8f2453; }
+.co-cancelled { background: #fdecea; color: var(--err); }
+
+/* =============== Manager view: Change Orders box =============== */
+.cob-group-head {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 0 6px;
+  border: 0; border-bottom: 2px solid #fbe8e0; background: none; font: inherit; cursor: pointer; text-align: left;
+}
+.cob-caret { color: var(--muted); font-size: 14px; width: 14px; }
+.cob-group-head:hover .cob-caret { color: var(--brand); }
+.cob-list { list-style: none; margin: 0; padding: 0; }
+.cob-row {
+  display: flex; align-items: flex-start; gap: 10px; padding: 10px 8px;
+  border-top: 1px solid var(--border); border-radius: 6px;
+}
+.cob-list .cob-row:first-child { border-top: 0; }
+.cob-check { flex: none; padding-top: 2px; cursor: pointer; }
+.cob-check input { width: 20px; height: 20px; accent-color: var(--ok); cursor: pointer; }
+.cob-main { flex: 1; min-width: 0; }
+.cob-title { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.cob-sub { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+.cob-row .co-status { flex: none; align-self: center; }
+/* Done: separate part at the bottom, darker and ticked */
+.cob-done { margin-top: 20px; padding: 6px 10px 8px; border-radius: 10px; background: #e6e6e6; }
+.cob-done .cob-group-head { border-bottom-color: #cfcfcf; }
+.cob-done-title { font-weight: 700; color: var(--ok); }
+.cob-row.done { background: #d9d9d9; color: #4a4a4a; margin-top: 6px; border-top: 0; }
+.cob-row.done .cob-title { color: #3a3a3a; }
+.cob-row.done .cob-sub { color: #5a5a5a; }
+
+/* Change orders: what it's for */
+.co-scope-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 2px; }
+.co-scope-text { font-weight: 600; }
+.tag.co-scope { font-size: 11px; font-weight: 700; padding: 2px 8px; vertical-align: 1px; }
+.co-scope-elevation { background: #f3ece0; color: #6b4a1e; }
+.co-scope-building { background: #fdf0d9; color: #8a5a00; }
+.co-scope-project { background: #fbe3dc; color: var(--brand); }
+
+/* Manager view: status dropdown on each change order (coloured like the status label) */
+select.co-status-select {
+  flex: none; align-self: center; width: auto; padding: 5px 26px 5px 10px; font-size: 13px; font-weight: 700;
+  border-radius: 999px; border: 1.5px solid transparent; cursor: pointer;
+}
+select.co-status-select:hover:not(:disabled) { border-color: var(--brand-2); }

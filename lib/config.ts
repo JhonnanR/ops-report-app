@@ -38,6 +38,10 @@ export const config = {
   get appReportsDb(): string | null {
     return process.env.NOTION_APP_REPORTS_DB || null;
   },
+  /** Change Order DB. Optional: if not set, the Change orders tab is hidden. */
+  get changeOrdersDb(): string | null {
+    return process.env.NOTION_CHANGE_ORDERS_DB || null;
+  },
   get showTestElevations() {
     return process.env.SHOW_TEST_ELEVATIONS === "true";
   },
@@ -60,4 +64,5 @@ export const props = {
   log: propsJson.log,
   groups: propsJson.groups,
   appReports: propsJson.appReports,
+  changeOrders: propsJson.changeOrders,
 };

@@ -219,14 +219,24 @@ export default function Tracker({
   canAssign: canAssignCrews = false,
   mode = "report",
   showFieldManagers = false,
+  changeOrdersEnabled = false,
+  initial = null,
 }: {
   supervisorName: string;
   canManage?: boolean;
   canAssign?: boolean; // can open the Assign tab (Field Managers + managers)
-  mode?: "report" | "assign"; // Report tab (progress) or Assign tab (crews → elevations)
+  mode?: "report" | "assign" | "changeOrder"; // Report tab, Assign tab or Change orders tab
   showFieldManagers?: boolean; // Assign tab: show "Assign field managers" (managers only)
+  changeOrdersEnabled?: boolean; // Change Order DB is set up → show the tab
+  initial?: {
+    projectId?: string;
+    buildingId?: string;
+    elevationId?: string;
+  } | null; // pre-picked (Report → "+ Change order")
 }) {
   const assignMode = mode === "assign";
+  const coMode = mode === "changeOrder";
+  const formMode = assignMode || coMode; // not the Report tab: no %, photos or draft
   // Assign tab: each section opens/closes; "Collapse all" closes both
   const [crewsOpen, setCrewsOpen] = useState(true);
   const [fmOpen, setFmOpen] = useState(true);
@@ -652,7 +662,26 @@ export default function Tracker({
   // While restoring, the saved draft lives here; each step below puts its part back once its list loads.
   const restoring = useRef<Draft | null>(null);
   useEffect(() => {
-    restoring.current = assignMode ? null : loadDraft(); // the draft belongs to the Report tab
+    if (coMode && initial?.projectId) {
+      // Opened from Report → "+ Change order for this elevation": pick the same project / building / elevation
+      restoring.current = {
+        projectId: initial.projectId,
+        buildingId: initial.buildingId ?? null,
+        elevationId: initial.elevationId ?? "",
+        percent: 0,
+        pctText: "0",
+        reasonChoice: "",
+        reasonOther: "",
+        description: "",
+        groupIds: [],
+        extraPeople: "",
+        crewSize: "",
+        crewSizeTouched: false,
+        savedAt: Date.now(),
+      };
+      return;
+    }
+    restoring.current = formMode ? null : loadDraft(); // the draft belongs to the Report tab
   }, []);
 
   // 1. Projects
@@ -715,7 +744,9 @@ export default function Tracker({
   useEffect(() => {
     // Draft: put back what was filled in (%, reason, description, group, photos).
     const d = restoring.current;
-    if (d && elevation && d.elevationId === elevation.id) {
+    if (coMode && d && elevation && d.elevationId === elevation.id) {
+      restoring.current = null; // opened from Report → "+ Change order": picks are back, fill crews below
+    } else if (d && elevation && d.elevationId === elevation.id) {
       restoring.current = null;
       setPercent(d.percent);
       setPctText(d.pctText);
@@ -746,11 +777,17 @@ export default function Tracker({
     setReasonOther("");
     setDescription("");
     clearPhotos();
-    // Crews: the ones already on this elevation, otherwise the last ones picked on this phone.
+    // Crews: the ones already on this elevation (last assignment / report), otherwise the last ones
+    // picked on this phone. Change orders: only the elevation's crews (empty for a building/project).
     const onElevation = (
       elevation?.groupIds ?? (elevation?.groupId ? [elevation.groupId] : [])
     ).map(norm);
-    const startCrews = onElevation.length ? onElevation : lastGroups();
+    const startCrews = onElevation.length
+      ? onElevation
+      : coMode
+        ? []
+        : lastGroups();
+    setCrewsFromElevation(coMode && onElevation.length > 0);
     setCrewSlots(toSlots(startCrews));
     setCountsFor(startCrews);
     setPeople([]);
@@ -760,7 +797,7 @@ export default function Tracker({
 
   // Draft: save everything as it's filled in (a few lines of text on the phone; photos separately).
   useEffect(() => {
-    if (assignMode) return; // the Assign tab doesn't keep a draft
+    if (formMode) return; // only the Report tab keeps a draft
     if (restoring.current) return; // don't overwrite the draft while it's being put back
     if (!projectId) return;
     saveDraft({
@@ -794,7 +831,7 @@ export default function Tracker({
     newCrews,
   ]);
   useEffect(() => {
-    if (assignMode || restoring.current) return;
+    if (formMode || restoring.current) return;
     saveDraftPhotos(photos.map((p) => p.blob)).catch(() => {});
   }, [photos]);
 
@@ -1011,6 +1048,128 @@ export default function Tracker({
     !saving &&
     !photoBusy;
 
+  // ---------- Change orders tab ----------
+  const [crewsFromElevation, setCrewsFromElevation] = useState(false); // crews pre-filled from the elevation
+  type ChangeOrder = {
+    id: string;
+    title: string;
+    status: string;
+    buildingIds: string[];
+    elevationIds: string[];
+    labor: number | null;
+    time: number | null;
+    materials: string;
+    createdAt: string | null;
+  };
+  const [coTitle, setCoTitle] = useState("");
+  const [coTime, setCoTime] = useState("");
+  const [coMaterials, setCoMaterials] = useState("");
+  const [coNotes, setCoNotes] = useState("");
+  const [changeOrders, setChangeOrders] = useState<ChangeOrder[]>([]);
+  const [coLoading, setCoLoading] = useState(false);
+  const loadChangeOrders = useCallback(async (pid: string) => {
+    setCoLoading(true);
+    try {
+      const res = await fetch(
+        `/api/change-orders?projectId=${encodeURIComponent(pid)}`,
+        { cache: "no-store" },
+      );
+      const d = await res.json().catch(() => ({}));
+      if (res.ok) setChangeOrders(d.changeOrders ?? []);
+    } catch {
+      /* no signal: keep what's shown */
+    } finally {
+      setCoLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    if (!coMode) return;
+    setChangeOrders([]);
+    if (projectId) loadChangeOrders(projectId);
+  }, [coMode, projectId, loadChangeOrders]);
+  const canSubmitCo =
+    coMode && !!projectId && coTitle.trim() !== "" && countsOk && !saving;
+  // What the change order is for: one elevation, a whole building, or the whole project
+  const coScope = (() => {
+    const proj = projects.find((p) => p.id === projectId)?.name ?? "";
+    const b = buildings.find((x) => x.id === buildingId);
+    const bName = b
+      ? b.number !== null
+        ? `B${b.number}`
+        : buildingLabel(b.name)
+      : "";
+    if (elevation)
+      return {
+        kind: "Elevation",
+        text: [bName, elevation.code || elevation.name]
+          .filter(Boolean)
+          .join(" · "),
+      };
+    if (b) return { kind: "Building", text: `${bName} (whole building)` };
+    return { kind: "Project", text: `${proj} (whole project)` };
+  })();
+
+  async function submitChangeOrder() {
+    if (!projectId || !canSubmitCo) return;
+    setSaving(true);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/change-orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId,
+          buildingId: buildingId || undefined,
+          elevationIds: elevation ? [elevation.id] : [],
+          title: coTitle.trim(),
+          time: coTime.trim() === "" ? null : Number(coTime),
+          materials: coMaterials.trim() || undefined,
+          notes: coNotes.trim() || undefined,
+          groupIds,
+          groupCounts: Object.fromEntries(
+            groupIds.map((id) => [id, countFor(id)]),
+          ),
+          extraPeople: extraPeople.trim() || undefined,
+          newCrews: newCrews.map((c) => ({
+            name: c.name,
+            count: newCrewCount(c),
+          })),
+          crewSize: crewSize > 0 ? crewSize : null,
+        }),
+      });
+      if (res.status === 401) {
+        window.location.href = "/login";
+        return;
+      }
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok)
+        throw new Error(d.error || "Couldn't save the change order.");
+      setMessage({
+        kind: "ok",
+        text: `Change order submitted for ${coScope.kind.toLowerCase()} (${coScope.text}): ${coTitle.trim()} · Requested`,
+      });
+      setCoTitle("");
+      setCoTime("");
+      setCoMaterials("");
+      setCoNotes("");
+      setPeople([]);
+      setNewCrews([]);
+      loadChangeOrders(projectId);
+    } catch (e) {
+      setMessage({
+        kind: "err",
+        text:
+          typeof navigator !== "undefined" && navigator.onLine === false
+            ? "No signal. Change orders need a connection to submit. Try again when you're back online."
+            : e instanceof Error
+              ? e.message
+              : "Couldn't save the change order.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function save(mode: "Progress" | "Assignment" = "Progress") {
     const assignment = mode === "Assignment";
     if (!elevation || (assignment ? !canAssign : !canSave)) return;
@@ -1195,12 +1354,12 @@ export default function Tracker({
 
       {(canManage || canAssignCrews) && (
         <nav className="tabs">
-          {assignMode ? (
+          {mode === "report" ? (
+            <span className="tab active">Report</span>
+          ) : (
             <Link className="tab" href="/">
               Report
             </Link>
-          ) : (
-            <span className="tab active">Report</span>
           )}
           {canAssignCrews &&
             (assignMode ? (
@@ -1208,6 +1367,15 @@ export default function Tracker({
             ) : (
               <Link className="tab" href="/assign">
                 Assign
+              </Link>
+            ))}
+          {canAssignCrews &&
+            changeOrdersEnabled &&
+            (coMode ? (
+              <span className="tab active">Change orders</span>
+            ) : (
+              <Link className="tab" href="/change-orders">
+                Change orders
               </Link>
             ))}
           {canManage && (
@@ -1371,6 +1539,7 @@ export default function Tracker({
               <div className="card" ref={buildingCard}>
                 <label className="field">
                   <span className="step">2</span>Building
+                  {coMode && <span className="optional"> (optional)</span>}
                 </label>
                 <PickList
                   options={buildingOptions}
@@ -1390,6 +1559,7 @@ export default function Tracker({
               <div className="card" ref={elevationCard}>
                 <label className="field">
                   <span className="step">3</span>Elevation
+                  {coMode && <span className="optional"> (optional)</span>}
                 </label>
                 <PickList
                   options={elevationOptions}
@@ -1416,9 +1586,13 @@ export default function Tracker({
               </div>
             )}
 
-            {elevation && (
+            {(coMode ? !!projectId : !!elevation) && (
               <div className="card" ref={completionCard}>
-                {assignMode ? (
+                {coMode ? (
+                  <label className="field">
+                    <span className="step">4</span>Change order
+                  </label>
+                ) : assignMode ? (
                   <label className="field">
                     <span className="step">4</span>Assign crews
                   </label>
@@ -1427,7 +1601,7 @@ export default function Tracker({
                     <span className="step">4</span>Completion
                   </label>
                 )}
-                {!assignMode && (
+                {!formMode && (
                   <div className="pct-row">
                     <div className="range-wrap">
                       <input
@@ -1508,7 +1682,7 @@ export default function Tracker({
                     </div>
                   </div>
                 )}
-                {!assignMode && elevation && percent === 0 && (
+                {!formMode && elevation && percent === 0 && (
                   <div className="hint photo-required">
                     Reports start above 0%. To put crews on an elevation before
                     work starts, use the Assign tab.
@@ -1526,7 +1700,7 @@ export default function Tracker({
                     </div>
                   )}
 
-                {!assignMode && isDecrease && (
+                {!formMode && isDecrease && (
                   <div className="reason-box">
                     <div className="reason-title">
                       Lowering from {current}% to {percent}%. Why?
@@ -1569,7 +1743,7 @@ export default function Tracker({
                   </div>
                 )}
 
-                {!assignMode && elevation && (
+                {!formMode && elevation && (
                   <div className="photos">
                     <div className="photos-head">
                       <span className="photos-title">Photos (at least 1)</span>
@@ -1619,11 +1793,85 @@ export default function Tracker({
                     )}
                   </div>
                 )}
+                {coMode && (
+                  <div className="co-fields">
+                    <div className="co-scope-line">
+                      <span
+                        className={`tag co-scope co-scope-${coScope.kind.toLowerCase()}`}
+                      >
+                        {coScope.kind}
+                      </span>
+                      <span className="co-scope-text">{coScope.text}</span>
+                    </div>
+                    <div className="hint" style={{ marginTop: 4 }}>
+                      {elevation
+                        ? "This change order is for one elevation. Clear the elevation above to make it for the building or project."
+                        : "Pick a building and elevation above to make it for one elevation."}
+                    </div>
+                    <label className="field crew-sub" htmlFor="co-title">
+                      What&apos;s the change?
+                    </label>
+                    <input
+                      id="co-title"
+                      type="text"
+                      value={coTitle}
+                      onChange={(e) => setCoTitle(e.target.value)}
+                      placeholder="Add trim around north windows"
+                      maxLength={200}
+                      disabled={saving}
+                    />
+                    <label className="field crew-sub" htmlFor="co-time">
+                      Time <span className="optional">(days)</span>
+                    </label>
+                    <input
+                      id="co-time"
+                      type="text"
+                      inputMode="decimal"
+                      className="co-time"
+                      value={coTime}
+                      onChange={(e) =>
+                        setCoTime(
+                          e.target.value.replace(/[^\d.]/g, "").slice(0, 5),
+                        )
+                      }
+                      placeholder="1"
+                      disabled={saving}
+                    />
+                    <label className="field crew-sub" htmlFor="co-materials">
+                      Materials{" "}
+                      <span className="optional">(if any are needed)</span>
+                    </label>
+                    <input
+                      id="co-materials"
+                      type="text"
+                      value={coMaterials}
+                      onChange={(e) => setCoMaterials(e.target.value)}
+                      placeholder="2 boxes trim, 1 tube caulk"
+                      maxLength={500}
+                      disabled={saving}
+                    />
+                  </div>
+                )}
                 {groupsEnabled && (
                   <div className="group-box">
                     <label className="field" htmlFor="crew-search">
-                      Worked by
+                      {coMode ? (
+                        <>
+                          Crews <span className="optional">(optional)</span>
+                        </>
+                      ) : (
+                        "Worked by"
+                      )}
                     </label>
+                    {coMode && crewsFromElevation && (
+                      <div
+                        className="hint"
+                        style={{ marginTop: 0, marginBottom: 6 }}
+                      >
+                        Filled in from the crews already on this elevation.
+                        Change them if needed.
+                      </div>
+                    )}
 
                     {/* One search box for crews and people: type to find one, or add a new name */}
                     <div className="combo crew-search">
@@ -1861,7 +2109,7 @@ export default function Tracker({
                     <div className="crew-size-line">
                       Total people: <strong>{crewSize}</strong>
                     </div>
-                    {!peopleOk && (
+                    {!coMode && !peopleOk && (
                       <div className="hint photo-required">
                         Pick a crew or an individual worker.
                       </div>
@@ -1873,7 +2121,7 @@ export default function Tracker({
                     )}
                   </div>
                 )}
-                {!assignMode && elevation && (
+                {!formMode && elevation && (
                   <div className="description-box">
                     <label className="field" htmlFor="report-description">
                       Description <span className="optional">(optional)</span>
@@ -1889,8 +2137,49 @@ export default function Tracker({
                     />
                   </div>
                 )}
+                {coMode && (
+                  <div className="description-box">
+                    <label className="field" htmlFor="co-notes">
+                      Notes <span className="optional">(optional)</span>
+                    </label>
+                    <textarea
+                      id="co-notes"
+                      value={coNotes}
+                      onChange={(e) => setCoNotes(e.target.value)}
+                      maxLength={1500}
+                      rows={3}
+                      placeholder="Anything else the PM should know…"
+                      disabled={saving}
+                    />
+                  </div>
+                )}
+                {!coMode &&
+                  !assignMode &&
+                  elevation &&
+                  canAssignCrews &&
+                  changeOrdersEnabled && (
+                    <a
+                      className="co-shortcut"
+                      href={`/change-orders?project=${projectId}${buildingId ? `&building=${buildingId}` : ""}&elevation=${elevation.id}`}
+                    >
+                      + Change order for this elevation
+                    </a>
+                  )}
                 <div style={{ marginTop: 16 }}>
-                  {assignMode ? (
+                  {coMode ? (
+                    <>
+                      <button
+                        className="btn"
+                        onClick={submitChangeOrder}
+                        disabled={!canSubmitCo}
+                      >
+                        {saving ? "Saving…" : "Submit change order"}
+                      </button>
+                      <div className="hint">
+                        Saves as Requested. Crews are optional.
+                      </div>
+                    </>
+                  ) : assignMode ? (
                     <>
                       <button
                         className="btn"
@@ -1921,6 +2210,75 @@ export default function Tracker({
                 {message && (
                   <div className={`msg ${message.kind}`}>{message.text}</div>
                 )}
+              </div>
+            )}
+
+            {coMode && projectId && (
+              <div className="card">
+                <label className="field">Change orders on this project</label>
+                {coLoading && <div className="hint">Loading…</div>}
+                {!coLoading && changeOrders.length === 0 && (
+                  <div className="hint">None yet.</div>
+                )}
+                <ul className="co-list">
+                  {changeOrders.map((co) => {
+                    const b = buildings.find(
+                      (x) => norm(x.id) === co.buildingIds[0],
+                    );
+                    const where = [
+                      b
+                        ? b.number !== null
+                          ? `B${b.number}`
+                          : buildingLabel(b.name)
+                        : "Whole project",
+                      co.elevationIds.length
+                        ? co.elevationIds
+                            .map((id) =>
+                              elevations.find((e) => norm(e.id) === id),
+                            )
+                            .map((e) => (e ? e.code || e.name : null))
+                            .filter(Boolean)
+                            .join(", ") ||
+                          `${co.elevationIds.length} elevation${co.elevationIds.length === 1 ? "" : "s"}`
+                        : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ");
+                    return (
+                      <li key={co.id} className="co-row">
+                        <div className="co-main">
+                          <span className="co-title">
+                            <span
+                              className={`tag co-scope co-scope-${co.elevationIds.length ? "elevation" : co.buildingIds.length ? "building" : "project"}`}
+                            >
+                              {co.elevationIds.length
+                                ? "Elevation"
+                                : co.buildingIds.length
+                                  ? "Building"
+                                  : "Project"}
+                            </span>{" "}
+                            {co.title || "Untitled"}
+                          </span>
+                          <span className="co-where">
+                            {where}
+                            {co.labor ? ` · ${co.labor} workers` : ""}
+                            {co.time
+                              ? ` · ${co.time} day${co.time === 1 ? "" : "s"}`
+                              : ""}
+                            {co.createdAt
+                              ? ` · ${timeAgo(co.createdAt, now)}`
+                              : ""}
+                          </span>
+                        </div>
+                        <span
+                          className={`tag co-status co-${co.status.toLowerCase().replace(/[^a-z]+/g, "-")}`}
+                        >
+                          {co.status}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
             )}
           </>
