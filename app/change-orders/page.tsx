@@ -52,6 +52,7 @@ export default async function ChangeOrdersPage({
       supervisorName={session.name}
       canReport={p.report}
       canManage={p.manager}
+      canBizDev={p.sov}
       canAssign={p.assign}
       changeOrdersEnabled
       initial={

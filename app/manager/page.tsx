@@ -19,6 +19,7 @@ export default async function ManagerPage() {
       canReport={p.report}
       canAssign={p.assign}
       canChangeOrders={p.changeOrders}
+      canBizDev={p.sov}
     />
   );
 }

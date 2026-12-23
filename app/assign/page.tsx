@@ -22,6 +22,7 @@ export default async function AssignPage() {
       supervisorName={session.name}
       canReport={p.report}
       canManage={p.manager}
+      canBizDev={p.sov}
       canAssign
       showFieldManagers={p.projectsAll}
       changeOrdersEnabled={p.changeOrders}

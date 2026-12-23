@@ -1,5 +1,6 @@
 "use client";
 
+import Delta from "@/components/Delta";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -202,12 +203,14 @@ export default function ManagerView({
   canReport = true,
   canAssign = true,
   canChangeOrders = false,
+  canBizDev = false,
 }: {
   userName: string;
   changeOrdersEnabled?: boolean; // Change Order DB set up → Change Orders box
   canReport?: boolean; // Permissions → which tabs show
   canAssign?: boolean;
   canChangeOrders?: boolean;
+  canBizDev?: boolean;
 }) {
   const router = useRouter();
   const [now, setNow] = useState(() => Date.now());
@@ -482,6 +485,11 @@ export default function ManagerView({
           </Link>
         )}
         <span className="tab active">Manager view</span>
+        {canBizDev && (
+          <Link className="tab" href="/bizdev">
+            BizDev
+          </Link>
+        )}
       </nav>
 
       {error && <div className="msg err">{error}</div>}
@@ -871,10 +879,8 @@ export default function ManagerView({
                                 </span>
                               ) : (
                                 <span className="nowrap">
-                                  {h.from ?? 0}% → <strong>{h.to ?? 0}%</strong>
-                                  {(h.to ?? 0) < (h.from ?? 0) && (
-                                    <span className="down-flag"> ↓</span>
-                                  )}
+                                  {h.from ?? 0}% → <strong>{h.to ?? 0}%</strong>{" "}
+                                  <Delta from={h.from} to={h.to} />
                                 </span>
                               )}
                               {h.reason && (

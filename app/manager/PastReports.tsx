@@ -1,5 +1,6 @@
 "use client";
 
+import Delta from "@/components/Delta";
 import { useEffect, useMemo, useState } from "react";
 import { timeAgo } from "@/lib/timeAgo";
 
@@ -29,7 +30,11 @@ type ElevationSummary = {
   count: number; // reports in the period
   assignOnly: boolean; // every report in the period was an assignment (no progress)
 };
-type BuildingGroup = { key: string; building: string; rows: ElevationSummary[] };
+type BuildingGroup = {
+  key: string;
+  building: string;
+  rows: ElevationSummary[];
+};
 type ProjectGroup = {
   key: string;
   project: string;
@@ -88,7 +93,9 @@ export default function PastReports() {
     const days = RANGES.find((r) => r.key === range)?.days ?? 7;
     setLoading(true);
     setError("");
-    getJson<{ reports: Report[]; enabled: boolean }>(`/api/manager/recent?since=${encodeURIComponent(startOf(days))}`)
+    getJson<{ reports: Report[]; enabled: boolean }>(
+      `/api/manager/recent?since=${encodeURIComponent(startOf(days))}`,
+    )
       .then((d) => {
         if (cancelled) return;
         setReports(d.reports);
@@ -108,11 +115,23 @@ export default function PastReports() {
     for (const r of reports) {
       const pKey = r.projectId ?? r.project;
       let g = out.find((x) => x.key === pKey);
-      if (!g) out.push((g = { key: pKey, project: r.project, latestAt: r.at, elevations: 0, buildings: [] }));
+      if (!g)
+        out.push(
+          (g = {
+            key: pKey,
+            project: r.project,
+            latestAt: r.at,
+            elevations: 0,
+            buildings: [],
+          }),
+        );
 
       const bKey = r.buildingId ?? (r.building || "—");
       let bg = g.buildings.find((x) => x.key === bKey);
-      if (!bg) g.buildings.push((bg = { key: bKey, building: r.building || "Other", rows: [] }));
+      if (!bg)
+        g.buildings.push(
+          (bg = { key: bKey, building: r.building || "Other", rows: [] }),
+        );
 
       const eKey = r.elevationId ?? r.id;
       const row = bg.rows.find((x) => x.key === eKey);
@@ -144,7 +163,12 @@ export default function PastReports() {
   return (
     <>
       <section className="card">
-        <button type="button" className="section-toggle" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <button
+          type="button"
+          className="section-toggle"
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+        >
           <span className="page-title">Past Reports</span>
           <span className="section-caret" aria-hidden="true">
             {open ? "▾" : "▸"}
@@ -170,15 +194,23 @@ export default function PastReports() {
               </div>
               {!loading && reports.length > 0 && (
                 <span className="chip">
-                  {groups.length} project{groups.length === 1 ? "" : "s"} · {elevationCount} elevation
-                  {elevationCount === 1 ? "" : "s"} · {reports.length} report{reports.length === 1 ? "" : "s"}
+                  {groups.length} project{groups.length === 1 ? "" : "s"} ·{" "}
+                  {elevationCount} elevation
+                  {elevationCount === 1 ? "" : "s"} · {reports.length} report
+                  {reports.length === 1 ? "" : "s"}
                 </span>
               )}
             </div>
 
-            {!enabled && <div className="hint">History isn&apos;t set up yet (NOTION_LOG_DB is missing).</div>}
+            {!enabled && (
+              <div className="hint">
+                History isn&apos;t set up yet (NOTION_LOG_DB is missing).
+              </div>
+            )}
             {loading && <div className="hint">Loading reports…</div>}
-            {!loading && enabled && reports.length === 0 && <div className="hint">No reports in this period.</div>}
+            {!loading && enabled && reports.length === 0 && (
+              <div className="hint">No reports in this period.</div>
+            )}
 
             {!loading &&
               groups.map((g) => (
@@ -189,7 +221,9 @@ export default function PastReports() {
                       {g.elevations} elevation{g.elevations === 1 ? "" : "s"}
                     </span>
                     <span className="past-project-when">
-                      {g.latestAt ? `Last report ${timeAgo(g.latestAt, now)}` : ""}
+                      {g.latestAt
+                        ? `Last report ${timeAgo(g.latestAt, now)}`
+                        : ""}
                     </span>
                   </div>
                   {g.buildings.map((bg) => (
@@ -197,20 +231,36 @@ export default function PastReports() {
                       <div className="today-building-name">{bg.building}</div>
                       <ul className="today-list past-list">
                         {bg.rows.map((row) => {
-                          const down = (row.to ?? 0) < (row.from ?? 0);
                           return (
-                            <li key={row.key} className={range !== "today" && isToday(row.at) ? "latest" : ""}>
-                              <span className="today-name">{row.elevation}</span>
+                            <li
+                              key={row.key}
+                              className={
+                                range !== "today" && isToday(row.at)
+                                  ? "latest"
+                                  : ""
+                              }
+                            >
+                              <span className="today-name">
+                                {row.elevation}
+                              </span>
                               <span className="today-change">
                                 {row.assignOnly ? (
-                                  <span className="tag assign-tag">Assignment</span>
+                                  <span className="tag assign-tag">
+                                    Assignment
+                                  </span>
                                 ) : (
                                   <>
-                                    {row.from ?? 0}% → <strong>{row.to ?? 0}%</strong>
-                                    {down && <span className="down-flag"> ↓</span>}
+                                    {row.from ?? 0}% →{" "}
+                                    <strong>{row.to ?? 0}%</strong>{" "}
+                                    <Delta from={row.from} to={row.to} />
                                   </>
                                 )}
-                                {row.count > 1 && <span className="past-count"> · {row.count} reports</span>}
+                                {row.count > 1 && (
+                                  <span className="past-count">
+                                    {" "}
+                                    · {row.count} reports
+                                  </span>
+                                )}
                               </span>
                               <span className="today-time">
                                 {row.by ? `${row.by} · ` : ""}

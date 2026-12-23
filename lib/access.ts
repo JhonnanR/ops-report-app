@@ -87,5 +87,6 @@ export function firstAllowedPath(p: Permissions, changeOrdersOn: boolean): strin
   if (p.manager) return "/manager";
   if (p.assign) return "/assign";
   if (p.changeOrders && changeOrdersOn !== false) return "/change-orders";
+  if (p.sov) return "/bizdev";
   return null;
 }

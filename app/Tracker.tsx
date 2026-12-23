@@ -1,5 +1,6 @@
 "use client";
 
+import Delta from "@/components/Delta";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -216,6 +217,7 @@ function buildingLabel(name: string): string {
 export default function Tracker({
   supervisorName,
   canReport = true,
+  canBizDev = false,
   canManage = false,
   canAssign: canAssignCrews = false,
   mode = "report",
@@ -225,6 +227,7 @@ export default function Tracker({
 }: {
   supervisorName: string;
   canReport?: boolean; // Permissions: Report → Report tab
+  canBizDev?: boolean; // Permissions: SOV → BizDev tab
   canManage?: boolean; // Permissions: Manager View → Manager view tab
   canAssign?: boolean; // Permissions: Assign → Assign tab
   mode?: "report" | "assign" | "changeOrder"; // Report tab, Assign tab or Change orders tab
@@ -1387,6 +1390,11 @@ export default function Tracker({
               Manager view
             </Link>
           )}
+          {canBizDev && (
+            <Link className="tab" href="/bizdev">
+              BizDev
+            </Link>
+          )}
         </nav>
       )}
 
@@ -1441,7 +1449,7 @@ export default function Tracker({
                   {f.building ? `${f.building} - ` : ""}
                   {f.elevation}
                 </strong>{" "}
-                {f.from}% → {f.percent}%
+                {f.from}% → {f.percent}% <Delta from={f.from} to={f.percent} />
                 <div className="hint">Couldn&apos;t send: {f.error}</div>
               </div>
               <div className="outbox-actions">
@@ -1684,6 +1692,16 @@ export default function Tracker({
                     </div>
                   </div>
                 )}
+                {/* Preview of the change before saving: "40% → 50% +10%" */}
+                {!formMode &&
+                  elevation &&
+                  pctText !== "" &&
+                  percent !== current && (
+                    <div className="pct-preview">
+                      {current}% → <strong>{percent}%</strong>{" "}
+                      <Delta from={current} to={percent} />
+                    </div>
+                  )}
                 {!formMode && elevation && percent === 0 && (
                   <div className="hint photo-required">
                     Reports start above 0%. To put crews on an elevation before
@@ -2325,7 +2343,8 @@ export default function Tracker({
                               <span className="tag assign-tag">Assignment</span>
                             ) : (
                               <>
-                                {t.from ?? 0}% → <strong>{t.to ?? 0}%</strong>
+                                {t.from ?? 0}% → <strong>{t.to ?? 0}%</strong>{" "}
+                                <Delta from={t.from} to={t.to} />
                               </>
                             )}
                           </span>

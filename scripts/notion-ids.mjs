@@ -37,6 +37,7 @@ const databases = {
   groups: process.env.NOTION_GROUPS_DB, // optional
   appReports: process.env.NOTION_APP_REPORTS_DB, // optional
   changeOrders: process.env.NOTION_CHANGE_ORDERS_DB, // optional
+  sov: process.env.NOTION_SOV_DB, // optional
 };
 
 const current = JSON.parse(readFileSync(propsFile, "utf8"));
@@ -45,7 +46,7 @@ let problems = 0;
 
 for (const [group, dbId] of Object.entries(databases)) {
   if (!dbId) {
-    if (["log", "groups", "appReports", "changeOrders"].includes(group)) {
+    if (["log", "groups", "appReports", "changeOrders", "sov"].includes(group)) {
       console.log(`\n${group}: database ID not set in .env.local, skipped`);
       out[group] = current[group];
       continue;

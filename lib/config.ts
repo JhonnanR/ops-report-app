@@ -42,6 +42,10 @@ export const config = {
   get changeOrdersDb(): string | null {
     return process.env.NOTION_CHANGE_ORDERS_DB || null;
   },
+  /** SOV DB (schedule of values lines). Optional: the BizDev tab explains it's not connected. */
+  get sovDb(): string | null {
+    return process.env.NOTION_SOV_DB || null;
+  },
   get showTestElevations() {
     return process.env.SHOW_TEST_ELEVATIONS === "true";
   },
@@ -65,4 +69,5 @@ export const props = {
   groups: propsJson.groups,
   appReports: propsJson.appReports,
   changeOrders: propsJson.changeOrders,
+  sov: propsJson.sov,
 };

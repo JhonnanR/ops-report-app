@@ -18,6 +18,7 @@ export default async function Home() {
       supervisorName={session.name}
       canReport
       canManage={p.manager}
+      canBizDev={p.sov}
       canAssign={p.assign}
       changeOrdersEnabled={p.changeOrders}
     />
