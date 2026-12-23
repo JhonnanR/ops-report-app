@@ -199,9 +199,15 @@ function shortName(name: string): string {
 export default function ManagerView({
   userName,
   changeOrdersEnabled = false,
+  canReport = true,
+  canAssign = true,
+  canChangeOrders = false,
 }: {
   userName: string;
-  changeOrdersEnabled?: boolean;
+  changeOrdersEnabled?: boolean; // Change Order DB set up → Change Orders box
+  canReport?: boolean; // Permissions → which tabs show
+  canAssign?: boolean;
+  canChangeOrders?: boolean;
 }) {
   const router = useRouter();
   const [now, setNow] = useState(() => Date.now());
@@ -460,13 +466,17 @@ export default function ManagerView({
       </div>
 
       <nav className="tabs">
-        <Link className="tab" href="/">
-          Report
-        </Link>
-        <Link className="tab" href="/assign">
-          Assign
-        </Link>
-        {changeOrdersEnabled && (
+        {canReport && (
+          <Link className="tab" href="/">
+            Report
+          </Link>
+        )}
+        {canAssign && (
+          <Link className="tab" href="/assign">
+            Assign
+          </Link>
+        )}
+        {canChangeOrders && (
           <Link className="tab" href="/change-orders">
             Change orders
           </Link>

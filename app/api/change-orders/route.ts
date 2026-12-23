@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
-import { canAssignCrews } from "@/lib/access";
+import { getPermissions } from "@/lib/access";
 import { canAccessProject } from "@/lib/assignments";
 import { config, props } from "@/lib/config";
 import {
@@ -79,11 +79,11 @@ export async function POST(req: Request) {
   const session = await getSession();
   if (!session)
     return NextResponse.json({ error: "Not signed in" }, { status: 401 });
-  if (!canAssignCrews(session)) {
+  if (!(await getPermissions(session)).changeOrders) {
     return NextResponse.json(
       {
         error:
-          "Only Field Managers and Project Managers can create change orders.",
+          "You don't have permission to create change orders.",
       },
       { status: 403 },
     );

@@ -1,25 +1,30 @@
 import { redirect } from "next/navigation";
-import { canAssignCrews, isManager } from "@/lib/access";
+import { firstAllowedPath, getPermissions } from "@/lib/access";
 import { config } from "@/lib/config";
 import { getSession } from "@/lib/session";
 import Tracker from "../Tracker";
 
 export const dynamic = "force-dynamic";
 
-/** Assign tab: crews → elevations (Field Managers + managers), Field Managers → projects (managers only). */
+/**
+ * Assign tab (Permissions: Assign or All): crews → elevations.
+ * "Assign field managers" box: Assign + Project Access All.
+ */
 export default async function AssignPage() {
   const session = await getSession();
   if (!session) redirect("/login");
-  if (!canAssignCrews(session)) redirect("/");
-  const manager = isManager(session);
+  const p = await getPermissions(session);
+  const coOn = !!config.changeOrdersDb;
+  if (!p.assign) redirect(firstAllowedPath(p, coOn) ?? "/no-access");
   return (
     <Tracker
       mode="assign"
       supervisorName={session.name}
-      canManage={manager}
+      canReport={p.report}
+      canManage={p.manager}
       canAssign
-      showFieldManagers={manager}
-      changeOrdersEnabled={!!config.changeOrdersDb}
+      showFieldManagers={p.projectsAll}
+      changeOrdersEnabled={coOn && p.changeOrders}
     />
   );
 }

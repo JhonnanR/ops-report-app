@@ -215,6 +215,7 @@ function buildingLabel(name: string): string {
 
 export default function Tracker({
   supervisorName,
+  canReport = true,
   canManage = false,
   canAssign: canAssignCrews = false,
   mode = "report",
@@ -223,11 +224,12 @@ export default function Tracker({
   initial = null,
 }: {
   supervisorName: string;
-  canManage?: boolean;
-  canAssign?: boolean; // can open the Assign tab (Field Managers + managers)
+  canReport?: boolean; // Permissions: Report → Report tab
+  canManage?: boolean; // Permissions: Manager View → Manager view tab
+  canAssign?: boolean; // Permissions: Assign → Assign tab
   mode?: "report" | "assign" | "changeOrder"; // Report tab, Assign tab or Change orders tab
-  showFieldManagers?: boolean; // Assign tab: show "Assign field managers" (managers only)
-  changeOrdersEnabled?: boolean; // Change Order DB is set up → show the tab
+  showFieldManagers?: boolean; // Assign tab: show "Assign field managers" (Assign + Project Access All)
+  changeOrdersEnabled?: boolean; // Change Order DB is set up and allowed → show the tab
   initial?: {
     projectId?: string;
     buildingId?: string;
@@ -1352,15 +1354,18 @@ export default function Tracker({
         </div>
       </div>
 
-      {(canManage || canAssignCrews) && (
+      {[canReport, canAssignCrews, changeOrdersEnabled, canManage].filter(
+        Boolean,
+      ).length > 1 && (
         <nav className="tabs">
-          {mode === "report" ? (
-            <span className="tab active">Report</span>
-          ) : (
-            <Link className="tab" href="/">
-              Report
-            </Link>
-          )}
+          {canReport &&
+            (mode === "report" ? (
+              <span className="tab active">Report</span>
+            ) : (
+              <Link className="tab" href="/">
+                Report
+              </Link>
+            ))}
           {canAssignCrews &&
             (assignMode ? (
               <span className="tab active">Assign</span>
@@ -1369,8 +1374,7 @@ export default function Tracker({
                 Assign
               </Link>
             ))}
-          {canAssignCrews &&
-            changeOrdersEnabled &&
+          {changeOrdersEnabled &&
             (coMode ? (
               <span className="tab active">Change orders</span>
             ) : (
@@ -2151,18 +2155,14 @@ export default function Tracker({
                     />
                   </div>
                 )}
-                {!coMode &&
-                  !assignMode &&
-                  elevation &&
-                  canAssignCrews &&
-                  changeOrdersEnabled && (
-                    <a
-                      className="co-shortcut"
-                      href={`/change-orders?project=${projectId}${buildingId ? `&building=${buildingId}` : ""}&elevation=${elevation.id}`}
-                    >
-                      + Change order for this elevation
-                    </a>
-                  )}
+                {!coMode && !assignMode && elevation && changeOrdersEnabled && (
+                  <a
+                    className="co-shortcut"
+                    href={`/change-orders?project=${projectId}${buildingId ? `&building=${buildingId}` : ""}&elevation=${elevation.id}`}
+                  >
+                    + Change order for this elevation
+                  </a>
+                )}
                 <div style={{ marginTop: 16 }}>
                   {coMode ? (
                     <>

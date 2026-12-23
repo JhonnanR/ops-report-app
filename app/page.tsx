@@ -1,20 +1,25 @@
 import { redirect } from "next/navigation";
-import { canAssignCrews, isManager } from "@/lib/access";
+import { firstAllowedPath, getPermissions } from "@/lib/access";
 import { config } from "@/lib/config";
 import { getSession } from "@/lib/session";
 import Tracker from "./Tracker";
 
 export const dynamic = "force-dynamic";
 
+/** Report tab (Permissions: Report or All). */
 export default async function Home() {
   const session = await getSession();
   if (!session) redirect("/login");
+  const p = await getPermissions(session);
+  const coOn = !!config.changeOrdersDb;
+  if (!p.report) redirect(firstAllowedPath(p, coOn) ?? "/no-access");
   return (
     <Tracker
       supervisorName={session.name}
-      canManage={isManager(session)}
-      canAssign={canAssignCrews(session)}
-      changeOrdersEnabled={!!config.changeOrdersDb}
+      canReport
+      canManage={p.manager}
+      canAssign={p.assign}
+      changeOrdersEnabled={coOn && p.changeOrders}
     />
   );
 }

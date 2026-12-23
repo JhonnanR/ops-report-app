@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getManagerSession } from "@/lib/access";
+import { getFieldManagerAdminSession } from "@/lib/access";
 import { config, props } from "@/lib/config";
 import { queryAll, readRelationIds, readText } from "@/lib/notion";
 
@@ -17,7 +17,7 @@ const norm = (id: string) => id.replace(/-/g, "");
  * → { projects: [{ id, name, status, fieldManagerIds }], fieldManagers: [{ id, name }] }
  */
 export async function GET() {
-  if (!(await getManagerSession())) return NextResponse.json({ error: "Not allowed" }, { status: 403 });
+  if (!(await getFieldManagerAdminSession())) return NextResponse.json({ error: "Not allowed" }, { status: 403 });
   const p = props.projects;
   const s = props.supervisors;
   if (!p.fieldManagers) return NextResponse.json({ error: "Field Manager2 column is not set up." }, { status: 500 });

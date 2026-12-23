@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getManagerSession } from "@/lib/access";
+import { getFieldManagerAdminSession } from "@/lib/access";
 import { config, props } from "@/lib/config";
 import { isNotionId, queryAll, readText, updatePage } from "@/lib/notion";
 
@@ -12,7 +12,7 @@ const norm = (id: string) => id.replace(/-/g, "");
  * Project Managers / Business Transformation only. Sets the project's "Field Manager2" to exactly these people.
  */
 export async function POST(req: Request) {
-  if (!(await getManagerSession())) return NextResponse.json({ error: "Not allowed" }, { status: 403 });
+  if (!(await getFieldManagerAdminSession())) return NextResponse.json({ error: "Not allowed" }, { status: 403 });
   const p = props.projects;
   const s = props.supervisors;
   if (!p.fieldManagers) return NextResponse.json({ error: "Field Manager2 column is not set up." }, { status: 500 });
