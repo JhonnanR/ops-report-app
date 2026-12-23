@@ -18,8 +18,32 @@ export default async function ChangeOrdersPage({
   const session = await getSession();
   if (!session) redirect("/login");
   const p = await getPermissions(session);
-  if (!p.changeOrders || !config.changeOrdersDb)
-    redirect(firstAllowedPath(p, false) ?? "/no-access");
+  if (!p.changeOrders) redirect(firstAllowedPath(p, false) ?? "/no-access");
+  if (!config.changeOrdersDb) {
+    // Allowed, but the app isn't connected to the Change Order DB yet: say so instead of hiding the tab.
+    return (
+      <main className="shell">
+        <div className="card">
+          <h1 style={{ marginTop: 0, color: "var(--brand)" }}>
+            Change orders aren&apos;t connected yet
+          </h1>
+          <p>
+            Add <code>NOTION_CHANGE_ORDERS_DB</code> (the Change Order DB&apos;s
+            ID) to <code>.env.local</code> for local testing, and to Vercel →
+            Settings → Environment Variables for the live app, then restart /
+            redeploy.
+          </p>
+          <a
+            className="btn"
+            href="/"
+            style={{ textAlign: "center", textDecoration: "none" }}
+          >
+            Back to the app
+          </a>
+        </div>
+      </main>
+    );
+  }
   const q = await searchParams;
   const projectId = clean(q.project);
   return (

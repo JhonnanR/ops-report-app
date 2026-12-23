@@ -24,7 +24,7 @@ export default async function AssignPage() {
       canManage={p.manager}
       canAssign
       showFieldManagers={p.projectsAll}
-      changeOrdersEnabled={coOn && p.changeOrders}
+      changeOrdersEnabled={p.changeOrders}
     />
   );
 }

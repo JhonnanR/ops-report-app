@@ -18,7 +18,7 @@ export default async function ManagerPage() {
       changeOrdersEnabled={!!config.changeOrdersDb}
       canReport={p.report}
       canAssign={p.assign}
-      canChangeOrders={!!config.changeOrdersDb && p.changeOrders}
+      canChangeOrders={p.changeOrders}
     />
   );
 }

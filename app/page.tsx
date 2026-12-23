@@ -19,7 +19,7 @@ export default async function Home() {
       canReport
       canManage={p.manager}
       canAssign={p.assign}
-      changeOrdersEnabled={coOn && p.changeOrders}
+      changeOrdersEnabled={p.changeOrders}
     />
   );
 }
