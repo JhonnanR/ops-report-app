@@ -1525,14 +1525,12 @@ export default function Tracker({
                     No projects with elevations still at 0%.
                   </div>
                 )}
-              {!canManage &&
-                loading !== "projects" &&
-                projects.length === 0 && (
-                  <div className="hint">
-                    No projects assigned to you yet. Ask your PM to add you as
-                    Field Manager.
-                  </div>
-                )}
+              {loading !== "projects" && projects.length === 0 && (
+                <div className="hint">
+                  No projects assigned to you yet. Ask your PM to add you to a
+                  project as Field Manager.
+                </div>
+              )}
             </div>
 
             {projectId && (

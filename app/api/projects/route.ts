@@ -15,7 +15,7 @@ export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
   // PMs and Business Transformation see every project; everyone else only their own (Field Manager).
-  const all = seesAllProjects(session);
+  const all = await seesAllProjects(session);
 
   const p = props.projects;
   const b = props.buildings;

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
 import { canAssignCrews } from "@/lib/access";
 import { canAccessProject } from "@/lib/assignments";
@@ -11,6 +12,7 @@ import {
   readPeopleIds,
   readRelationIds,
   readText,
+  getDatabaseProps,
 } from "@/lib/notion";
 import { getSession } from "@/lib/session";
 
@@ -167,10 +169,21 @@ export async function POST(req: Request) {
       : "";
   if (extraPeople) parts.push(`Extra people: ${extraPeople}`);
 
-  // Requested by: the person's Notion account (Authorized Supervisors → Notion User), if set
+  // Requested by: works with either column type in the Change Order DB.
+  // - Relation → Authorized Supervisors: links the person who's signed in (no Notion notification).
+  // - Person: their Notion account from Authorized Supervisors → Notion User, if set (Notion notifies them).
+  const cKeys = props.changeOrders as Record<string, string>;
+  const columns = await getDatabaseProps(config.changeOrdersDb).catch(
+    () => ({}) as Record<string, any>,
+  );
+  const rbCol = Object.values(columns).find(
+    (col: any) =>
+      col?.id === cKeys.requestedBy || col?.name === cKeys.requestedBy,
+  ) as { type?: string } | undefined;
+  const requestedByIsRelation = rbCol?.type === "relation";
   let people: string[] = [];
   const nuKey = (props.supervisors as { notionUser?: string }).notionUser;
-  if (nuKey) {
+  if (!requestedByIsRelation && nuKey) {
     const me = await getPage(session.id).catch(() => null);
     if (me) people = readPeopleIds(me, nuKey);
   }
@@ -234,9 +247,11 @@ export async function POST(req: Request) {
         ...(time !== null ? { [c.time]: { number: time } } : {}),
         ...(materials ? { [c.materials]: rich(materials) } : {}),
         [c.notes]: rich(notes),
-        ...(people.length
-          ? { [c.requestedBy]: { people: people.map((id) => ({ id })) } }
-          : {}),
+        ...(requestedByIsRelation
+          ? { [c.requestedBy]: { relation: [{ id: session.id }] } }
+          : people.length
+            ? { [c.requestedBy]: { people: people.map((id) => ({ id })) } }
+            : {}),
       }),
     );
     return NextResponse.json({ ok: true, id: norm(page.id) });

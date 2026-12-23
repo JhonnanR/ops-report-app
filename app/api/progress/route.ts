@@ -212,7 +212,7 @@ export async function POST(req: NextRequest) {
   }
   const buildingIds = readRelationIds(page, e.building);
   // Field managers can only report on projects assigned to them.
-  if (!seesAllProjects(session)) {
+  if (!(await seesAllProjects(session))) {
     const allowed = await Promise.all(
       buildingIds.map((id) => canAccessBuilding(session, id)),
     );
